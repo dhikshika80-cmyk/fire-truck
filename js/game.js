@@ -19,12 +19,26 @@
   configureCanvasResolution();
   window.addEventListener("resize", configureCanvasResolution);
 
-  // Road geometry
-  const ROAD_X = 210;
-  const ROAD_W = 480;
+  // Dynamic road geometry (narrower streets on Level 2+)
+  let ROAD_X = 210;
+  let ROAD_W = 480;
   const LANE_COUNT = 4;
-  const LANE_W = ROAD_W / LANE_COUNT;
+  let LANE_W = ROAD_W / LANE_COUNT;
   const SIDEWALK_W = 44;
+
+  function applyLevelRoadLayout() {
+    if (currentLevel >= 2) {
+      ROAD_X = 250;
+      ROAD_W = 400; // Narrower 4-lane city street (100px per lane)
+    } else {
+      ROAD_X = 210;
+      ROAD_W = 480; // Wide starter street (120px per lane)
+    }
+    LANE_W = ROAD_W / LANE_COUNT;
+    const minX = ROAD_X + player.w / 2 + 10;
+    const maxX = ROAD_X + ROAD_W - player.w / 2 - 10;
+    player.x = Math.max(minX, Math.min(maxX, player.x));
+  }
 
   // HUD elements
   const hudScore = document.getElementById("hudScore");
@@ -263,6 +277,7 @@
     currentLevel = 1;
     firesExtinguished = 0;
     firesGoal = 5;
+    applyLevelRoadLayout();
     missionTimeLeft = 60;
     totalFiresExtinguished = 0;
     collisionsCount = 0;
@@ -359,6 +374,8 @@
     firesGoal += 2;
     missionTimeLeft = Math.min(99, missionTimeLeft + 35);
     boostEnergy = 100;
+    traffic = [];
+    applyLevelRoadLayout();
     state = "playing";
     btnPause.disabled = false;
     if (levelCompleteOverlay) levelCompleteOverlay.classList.add("hidden");
@@ -398,15 +415,29 @@
     }
 
     const roll = Math.random();
-    if (roll < 0.16) {
-      // Road cone / barrier
+    if (roll < (currentLevel >= 2 ? 0.28 : 0.16)) {
+      // Road cone / barrier (more frequent in Level 2+)
       traffic.push({
         kind: "cone",
         x,
         y: -70,
-        w: 44,
+        w: 46,
         h: 34,
         speed: 0,
+      });
+    } else if (currentLevel >= 2 && (lane === 0 || lane === LANE_COUNT - 1) && roll < 0.48) {
+      // Parked vehicles along outer curb lanes in Level 2+
+      const palette = CAR_PALETTES[Math.floor(Math.random() * CAR_PALETTES.length)];
+      traffic.push({
+        kind: "car",
+        x,
+        y: -120,
+        w: 50,
+        h: 84,
+        speed: 0, // parked!
+        body: palette.body,
+        roof: palette.roof,
+        type: palette.type,
       });
     } else {
       const palette = CAR_PALETTES[Math.floor(Math.random() * CAR_PALETTES.length)];
@@ -611,7 +642,8 @@
     }
 
     // Vehicle physics: acceleration, braking, rolling friction & speed limits
-    const cruiseSpeed = Math.min(PHYSICS.maxSpeed - 80, 260 + distance * 0.14);
+    const levelSpeedBoost = currentLevel >= 2 ? 55 : 0;
+    const cruiseSpeed = Math.min(PHYSICS.maxSpeed - 60, 260 + levelSpeedBoost + distance * 0.14);
     const currentMaxSpeed = isBoosting ? PHYSICS.maxBoostSpeed : PHYSICS.maxSpeed;
 
     if (isBoosting) {
@@ -714,12 +746,14 @@
       awardScore(100, player.x, player.y - 68, "CLEAN! +100", "#51cf66");
     }
 
-    // Spawn traffic (minimal obstacles during Level 1 starter segment)
+    // Spawn traffic (minimal obstacles during Level 1 starter segment, denser in Level 2+)
     trafficSpawnTimer -= dt;
     if (trafficSpawnTimer <= 0) {
       spawnTraffic();
-      if (distance < 180) {
+      if (currentLevel === 1 && distance < 180) {
         trafficSpawnTimer = 2.2 + Math.random() * 0.8;
+      } else if (currentLevel >= 2) {
+        trafficSpawnTimer = 0.72 + Math.random() * 0.42;
       } else {
         const difficultyFactor = Math.min(0.65, distance / 1800);
         trafficSpawnTimer = 1.05 - difficultyFactor + Math.random() * 0.45;
@@ -1033,8 +1067,9 @@
   }
 
   function drawIntersections() {
-    const base = (distance * 28) % INTERSECTION_PERIOD;
-    for (let iy = base - INTERSECTION_PERIOD; iy < H + INTERSECTION_H; iy += INTERSECTION_PERIOD) {
+    const period = currentLevel >= 2 ? 420 : INTERSECTION_PERIOD;
+    const base = (distance * 28) % period;
+    for (let iy = base - period; iy < H + INTERSECTION_H; iy += period) {
       if (iy + INTERSECTION_H < -40 || iy > H + 40) continue;
 
       // Side-street sidewalks (top & bottom of cross road)
