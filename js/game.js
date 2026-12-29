@@ -998,100 +998,141 @@
     const hw = player.w / 2;
     const hh = player.h / 2;
 
-    // Shadow
+    // 1. Ground shadow
     ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
     roundRect(-hw + 6, -hh + 8, player.w, player.h, 12);
     ctx.fill();
 
-    // Tires
+    // 2. Wheels (rubber tires + silver hubcaps)
+    const wheelOffsets = [
+      [-hw - 6, -hh + 15],
+      [hw - 4, -hh + 15],
+      [-hw - 6, hh - 33],
+      [hw - 4, hh - 33],
+    ];
+    for (const [wx, wy] of wheelOffsets) {
+      ctx.fillStyle = "#1e2433";
+      roundRect(wx, wy, 10, 20, 4);
+      ctx.fill();
+      ctx.fillStyle = "#ced4da";
+      ctx.fillRect(wx + 2, wy + 7, 6, 6);
+    }
+
+    // 3. Side mirrors
     ctx.fillStyle = "#1e2433";
-    roundRect(-hw - 5, -hh + 14, 9, 20, 4);
+    roundRect(-hw - 7, -hh + 8, 7, 5, 2);
     ctx.fill();
-    roundRect(hw - 4, -hh + 14, 9, 20, 4);
-    ctx.fill();
-    roundRect(-hw - 5, hh - 34, 9, 22, 4);
-    ctx.fill();
-    roundRect(hw - 4, hh - 34, 9, 22, 4);
+    roundRect(hw, -hh + 8, 7, 5, 2);
     ctx.fill();
 
-    // Main red chassis
+    // 4. Chrome front bumper
+    ctx.fillStyle = "#dee2e6";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2.5;
+    roundRect(-hw - 1, -hh - 4, player.w + 2, 10, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // 5. Main red body
     ctx.fillStyle = "#ff3b30";
     ctx.strokeStyle = "#1e2433";
     ctx.lineWidth = 3.5;
-    roundRect(-hw, -hh, player.w, player.h, 12);
+    roundRect(-hw, -hh, player.w, player.h, 11);
     ctx.fill();
     ctx.stroke();
 
-    // White & yellow cartoon racing stripe along the sides
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(-hw + 2, -hh + 26, 6, player.h - 32);
-    ctx.fillRect(hw - 8, -hh + 26, 6, player.h - 32);
-
+    // 6. Yellow & white reflective side safety stripes
     ctx.fillStyle = "#ffd43b";
-    ctx.fillRect(-hw + 2, -hh + 20, player.w - 4, 6);
+    ctx.fillRect(-hw + 2, -hh + 26, player.w - 4, 5);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(-hw + 2, -hh + 33, 5, player.h - 40);
+    ctx.fillRect(hw - 7, -hh + 33, 5, player.h - 40);
 
-    // Front cab windshield
+    // 7. Front cab windshield with sky reflection
+    ctx.fillStyle = "#4dabf7";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2.5;
+    roundRect(-hw + 7, -hh + 5, player.w - 14, 15, 5);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.beginPath();
+    ctx.moveTo(-hw + 11, -hh + 7);
+    ctx.lineTo(-hw + 22, -hh + 7);
+    ctx.lineTo(-hw + 14, -hh + 18);
+    ctx.lineTo(-hw + 9, -hh + 18);
+    ctx.closePath();
+    ctx.fill();
+
+    // 8. Water tank (rear deck) with glossy highlight & cap
     ctx.fillStyle = "#74c0fc";
     ctx.strokeStyle = "#1e2433";
     ctx.lineWidth = 2.5;
-    roundRect(-hw + 8, -hh + 6, player.w - 16, 15, 5);
+    roundRect(-hw + 8, -hh + 40, player.w - 16, 48, 8);
+    ctx.fill();
+    ctx.stroke();
+    // Tank sheen
+    ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+    roundRect(-hw + 12, -hh + 44, 8, 40, 4);
+    ctx.fill();
+    // Tank valve cap
+    ctx.fillStyle = "#ffd43b";
+    ctx.beginPath();
+    ctx.arc(0, hh - 10, 4.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
-    // Roof reflection
-    ctx.fillStyle = "#ff6b6b";
-    roundRect(-hw + 9, -hh + 28, player.w - 18, 12, 4);
-    ctx.fill();
-
-    // Top Ladder
-    ctx.fillStyle = "#e9ecef";
+    // 9. Ladder mounted on top of the water tank
+    ctx.fillStyle = "#f1f3f5";
     ctx.strokeStyle = "#1e2433";
-    ctx.lineWidth = 2.5;
-    roundRect(-12, -hh + 42, 24, 52, 4);
+    ctx.lineWidth = 2.2;
+    roundRect(-11, -hh + 34, 22, 58, 4);
     ctx.fill();
     ctx.stroke();
-
-    ctx.strokeStyle = "#1e2433";
-    ctx.lineWidth = 2.5;
-    for (let ry = -hh + 50; ry <= hh - 14; ry += 10) {
+    for (let ry = -hh + 42; ry <= hh - 16; ry += 9) {
       ctx.beginPath();
-      ctx.moveTo(-10, ry);
-      ctx.lineTo(10, ry);
+      ctx.moveTo(-9, ry);
+      ctx.lineTo(9, ry);
       ctx.stroke();
     }
 
-    // Flashing Siren Lightbar
+    // 10. Emergency lights (cab roof red/blue lightbar)
     const sirenFlash = Math.floor(time * (isBoosting ? 18 : 8)) % 2 === 0;
-    const redGlow = sirenFlash ? 18 : 4;
-    const blueGlow = sirenFlash ? 4 : 18;
+    const redGlow = sirenFlash ? 20 : 4;
+    const blueGlow = sirenFlash ? 4 : 20;
 
     ctx.save();
     ctx.shadowColor = "#ff3b30";
     ctx.shadowBlur = redGlow;
-    ctx.fillStyle = sirenFlash ? "#ff6b6b" : "#c92a2a";
-    roundRect(-16, -hh + 26, 14, 9, 4);
+    ctx.fillStyle = sirenFlash ? "#ff8787" : "#c92a2a";
+    roundRect(-17, -hh + 22, 15, 9, 4);
     ctx.fill();
     ctx.restore();
 
     ctx.save();
     ctx.shadowColor = "#29b6f6";
     ctx.shadowBlur = blueGlow;
-    ctx.fillStyle = sirenFlash ? "#1864ab" : "#4fc3f7";
-    roundRect(2, -hh + 26, 14, 9, 4);
+    ctx.fillStyle = sirenFlash ? "#1864ab" : "#66d9e8";
+    roundRect(2, -hh + 22, 15, 9, 4);
     ctx.fill();
     ctx.restore();
 
     ctx.strokeStyle = "#1e2433";
     ctx.lineWidth = 2;
-    roundRect(-16, -hh + 26, 14, 9, 4);
+    roundRect(-17, -hh + 22, 15, 9, 4);
     ctx.stroke();
-    roundRect(2, -hh + 26, 14, 9, 4);
+    roundRect(2, -hh + 22, 15, 9, 4);
     ctx.stroke();
 
-    // Headlights
+    // 11. Front headlights
     ctx.fillStyle = "#fff3bf";
-    ctx.fillRect(-hw + 8, -hh + 1, 10, 4);
-    ctx.fillRect(hw - 18, -hh + 1, 10, 4);
+    ctx.fillRect(-hw + 7, -hh - 2, 10, 4);
+    ctx.fillRect(hw - 17, -hh - 2, 10, 4);
+
+    // 12. Rear taillights
+    ctx.fillStyle = "#c92a2a";
+    ctx.fillRect(-hw + 7, hh - 4, 9, 4);
+    ctx.fillRect(hw - 16, hh - 4, 9, 4);
 
     ctx.restore();
   }
