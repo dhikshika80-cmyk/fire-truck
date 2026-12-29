@@ -377,7 +377,8 @@
     firesExtinguished = 0;
     firesGoal += 2;
     missionTimeLeft = Math.min(99, missionTimeLeft + 35);
-    boostEnergy = 100;
+    // Strict water resource cap in Level 2+
+    boostEnergy = currentLevel >= 2 ? 75 : 100;
     traffic = [];
     applyLevelRoadLayout();
     state = "playing";
@@ -385,6 +386,9 @@
     if (levelCompleteOverlay) levelCompleteOverlay.classList.add("hidden");
     lastFrame = performance.now();
     updateHUD();
+    if (currentLevel >= 2) {
+      addPopup(W / 2, H / 2 - 20, "STRICT WATER CAP! AIM CAREFULLY", "#4fc3f7");
+    }
   }
 
   function endGame(reason = "The truck needs a quick tune-up.") {
@@ -510,6 +514,8 @@
   }
 
   function findWaterTarget() {
+    const range = currentLevel >= 2 ? 200 : WATER_RANGE;
+    const coneX = currentLevel >= 2 ? 85 : WATER_CONE_X;
     let best = null;
     let bestDist = Infinity;
     for (const f of fireTargets) {
@@ -518,7 +524,7 @@
       const dy = f.y - player.y;
       const dist = Math.hypot(dx, dy);
       // Only lock on if target is ahead of the truck (forward direction) and within range
-      if (dy < 15 && Math.abs(dx) <= WATER_CONE_X && dist <= WATER_RANGE) {
+      if (dy < 15 && Math.abs(dx) <= coneX && dist <= range) {
         if (dist < bestDist) {
           bestDist = dist;
           best = f;
@@ -643,7 +649,8 @@
         boostSirenCooldown = 0.65;
       }
       isBoosting = true;
-      const used = Math.min(boostEnergy, 24 * dt);
+      const drainRate = currentLevel >= 2 ? 28 : 24;
+      const used = Math.min(boostEnergy, drainRate * dt);
       boostEnergy = Math.max(0, boostEnergy - used);
       waterConsumed += used;
     } else {
@@ -898,7 +905,9 @@
           const speedBonus = f.y < H * 0.55 ? 100 : 0;
           const efficiencyBonus = boostEnergy > 40 ? 50 : 0;
           const totalPts = 250 + speedBonus + efficiencyBonus;
-          boostEnergy = Math.min(100, boostEnergy + 20);
+          if (currentLevel === 1) {
+            boostEnergy = Math.min(100, boostEnergy + 20);
+          }
           sfx.playStar();
           addParticles(f.x, f.y, 22, ["#339af0", "#74c0fc", "#e7f5ff", "#ffffff"], 180);
           const tag = speedBonus ? `FAST OUT! +${totalPts}` : efficiencyBonus ? `EFFICIENT! +${totalPts}` : `OUT! +${totalPts}`;
@@ -966,10 +975,11 @@
         pickups.splice(i, 1);
         if (p.kind === "water") {
           score += 50;
-          boostEnergy = Math.min(100, boostEnergy + 28);
+          const refill = currentLevel >= 2 ? 12 : 28;
+          boostEnergy = Math.min(100, boostEnergy + refill);
           sfx.playPickup();
           addParticles(p.x, p.y, 12, ["#339af0", "#74c0fc", "#ffffff"], 130);
-          addPopup(p.x, p.y - 20, "+50 💧", "#29b6f6");
+          addPopup(p.x, p.y - 20, `+${refill}% 💧`, "#29b6f6");
         } else if (p.kind === "star") {
           score += 150;
           boostEnergy = Math.min(100, boostEnergy + 15);
