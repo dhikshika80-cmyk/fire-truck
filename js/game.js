@@ -98,6 +98,7 @@
 
   // Game state
   let state = "title"; // "title" | "playing" | "paused" | "gameover"
+  let selectedStartLevel = 1;
   let currentLevel = 1;
   let firesExtinguished = 0;
   let firesGoal = 5;
@@ -283,9 +284,9 @@
   }
 
   function resetGame() {
-    currentLevel = 1;
+    currentLevel = selectedStartLevel;
     firesExtinguished = 0;
-    firesGoal = 5;
+    firesGoal = currentLevel >= 2 ? 7 : 5;
     applyLevelRoadLayout();
     missionTimeLeft = 60;
     totalFiresExtinguished = 0;
@@ -2120,8 +2121,16 @@
       const muted = sfx.toggleMute();
       btnMute.textContent = muted ? "🔇" : "🔊";
     }
-    if (isDown && (code === "Enter" || code === "Space") && state === "title") {
-      startGame();
+    if (isDown && state === "title") {
+      if (code === "Digit1" || code === "Numpad1") {
+        selectedStartLevel = 1;
+        addPopup(W / 2, H - 60, "LEVEL 1 SELECTED", "#ffd43b");
+      } else if (code === "Digit2" || code === "Numpad2") {
+        selectedStartLevel = 2;
+        addPopup(W / 2, H - 60, "LEVEL 2 SELECTED", "#ffd43b");
+      } else if (code === "Enter" || code === "Space") {
+        startGame();
+      }
     }
   }
 
