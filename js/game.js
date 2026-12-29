@@ -168,6 +168,7 @@
   let traffic = [];
   let pickups = [];
   let fireTargets = [];
+  let switches = [];
   let particles = [];
   let popups = [];
   let props = [];
@@ -176,6 +177,7 @@
   let trafficSpawnTimer = 0.7;
   let pickupSpawnTimer = 1.4;
   let fireSpawnTimer = 2.6;
+  let switchSpawnTimer = 5.5;
 
   // Palette for cartoon city
   const BUILDING_COLORS = ["#ff8787", "#ffd43b", "#74c0fc", "#ffa94d", "#b197fc", "#63e6be", "#ff9ec4"];
@@ -294,11 +296,13 @@
     traffic = [];
     pickups = [];
     fireTargets = [];
+    switches = [];
     particles = [];
     popups = [];
     trafficSpawnTimer = 2.4; // minimal obstacles at start of Level 1
     pickupSpawnTimer = 1.8;
     fireSpawnTimer = 5.5;
+    switchSpawnTimer = 6.5;
 
     player.x = ROAD_X + LANE_W * 1.5;
     player.y = H - 120;
@@ -468,6 +472,21 @@
       y: -50,
       r: 20,
       bob: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function spawnSwitch() {
+    const switchLane = Math.floor(Math.random() * LANE_COUNT);
+    const gateLane = (switchLane + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
+    switches.push({
+      x: laneCenter(switchLane),
+      y: -60,
+      gateX: laneCenter(gateLane),
+      gateY: -220, // barrier sits further ahead on the route
+      r: 30,
+      activated: false,
+      openProgress: 0,
+      phase: Math.random() * Math.PI * 2,
     });
   }
 
@@ -765,6 +784,61 @@
     if (pickupSpawnTimer <= 0) {
       spawnPickup();
       pickupSpawnTimer = 1.6 + Math.random() * 1.1;
+    }
+
+    // Spawn interactive environmental switches
+    switchSpawnTimer -= dt;
+    if (switchSpawnTimer <= 0) {
+      spawnSwitch();
+      switchSpawnTimer = currentLevel >= 2 ? 5.2 + Math.random() * 2.5 : 8.5 + Math.random() * 3.0;
+    }
+
+    // Update switches & linked road barriers
+    for (let i = switches.length - 1; i >= 0; i--) {
+      const sw = switches[i];
+      sw.y += speed * dt;
+      sw.gateY += speed * dt;
+      sw.phase += dt * 7;
+
+      if (sw.gateY > H + 100 && sw.y > H + 100) {
+        switches.splice(i, 1);
+        continue;
+      }
+
+      // Activate switch when player drives into trigger zone
+      if (!sw.activated && Math.hypot(player.x - sw.x, player.y - sw.y) < 52) {
+        sw.activated = true;
+        sfx.playPickup();
+        addParticles(sw.x, sw.y, 14, ["#51cf66", "#ffd43b", "#ffffff"], 130);
+        awardScore(100, sw.x, sw.y - 26, "GATE OPEN! +100", "#51cf66");
+      }
+
+      if (sw.activated && sw.openProgress < 1) {
+        sw.openProgress = Math.min(1, sw.openProgress + dt * 3.2);
+      }
+
+      // If barrier is still closed, check collision with player
+      if (sw.openProgress < 0.75 && invulnTimer <= 0) {
+        const gateBox = { x: sw.gateX, y: sw.gateY, w: LANE_W - 14, h: 22 };
+        if (rectsOverlap(player, gateBox, 6)) {
+          lives -= 1;
+          collisionsCount += 1;
+          cleanStreakTimer = 0;
+          invulnTimer = 1.35;
+          hitFlashTimer = 0.22;
+          shakeTimer = 0.3;
+          shakeMagnitude = 10;
+          speed = Math.max(PHYSICS.minSpeed, speed * 0.55);
+          sfx.playCrash();
+          addParticles(player.x, player.y - 10, 18, ["#ff3b30", "#ffd43b", "#ffffff"], 180);
+          addPopup(player.x, player.y - 54, "LOCKED GATE!", "#ff3b30");
+          if (lives <= 0) {
+            updateHUD();
+            endGame("The fire truck took too much damage!");
+            return;
+          }
+        }
+      }
     }
 
     // Spawn fire targets (burning vehicles & fire zones)
@@ -1326,6 +1400,62 @@
     ctx.restore();
   }
 
+  function drawSwitches() {
+    for (const sw of switches) {
+      // 1. Trigger zone pad
+      ctx.save();
+      ctx.translate(sw.x, sw.y);
+      const pulse = 1 + Math.sin(sw.phase) * 0.08;
+
+      ctx.fillStyle = sw.activated ? "rgba(81, 207, 102, 0.32)" : "rgba(255, 212, 59, 0.35)";
+      ctx.strokeStyle = sw.activated ? "#2f9e44" : "#f08c00";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(0, 0, sw.r * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = sw.activated ? "#2f9e44" : "#ffd43b";
+      ctx.strokeStyle = "#1e2433";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#1e2433";
+      ctx.font = "900 11px 'Trebuchet MS', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(sw.activated ? "✓" : "⚡", 0, 1);
+      ctx.restore();
+
+      // 2. Linked road barrier / gate ahead
+      const gateW = LANE_W - 14;
+      const slideOffset = sw.openProgress * (gateW * 0.9);
+      ctx.save();
+      ctx.translate(sw.gateX + slideOffset, sw.gateY);
+      ctx.globalAlpha = 1 - sw.openProgress * 0.65;
+
+      ctx.fillStyle = sw.activated ? "#51cf66" : "#ff6b6b";
+      ctx.strokeStyle = "#1e2433";
+      ctx.lineWidth = 3;
+      roundRect(-gateW / 2, -10, gateW, 20, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      // Hazard stripes on closed gate
+      if (!sw.activated) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(-gateW / 2 + 10, -7, 10, 14);
+        ctx.fillRect(gateW / 2 - 20, -7, 10, 14);
+      }
+      ctx.restore();
+    }
+  }
+
   function drawFireTargets() {
     for (const f of fireTargets) {
       ctx.save();
@@ -1864,6 +1994,7 @@
     }
 
     drawEnvironment();
+    drawSwitches();
     drawStarterGuide();
     drawFireTargets();
     drawPickups();
