@@ -112,6 +112,17 @@
   let activeWaterTarget = null;
   let isSprayingWater = false;
 
+  // Progressive tutorial state (one mechanic at a time)
+  const TUTORIAL_STEPS = [
+    { key: "accel", text: "Press ↑ or W to Accelerate", color: "#51cf66" },
+    { key: "steer", text: "Press ← / → or A / D to Steer", color: "#ffd43b" },
+    { key: "brake", text: "Press ↓ or S to Brake", color: "#ff922b" },
+    { key: "spray", text: "Hold SPACE to Spray Water!", color: "#4fc3f7" },
+    { key: "done", text: "✓ Great job, Chief! Put out the fires!", color: "#51cf66" },
+  ];
+  let tutorialStep = 0;
+  let tutorialDoneTimer = 0;
+
   // Player truck
   const player = {
     x: ROAD_X + LANE_W * 1.5,
@@ -254,6 +265,8 @@
     player.y = H - 120;
     player.vx = 0;
     player.tilt = 0;
+    tutorialStep = 0;
+    tutorialDoneTimer = 2.6;
 
     // Level 1 guided starter fires: straight ahead first, then gentle lane shift
     fireTargets.push({
@@ -516,6 +529,16 @@
       }
     }
     if (boostSirenCooldown > 0) boostSirenCooldown -= dt;
+
+    // Progressive tutorial advancement
+    if (tutorialStep === 0 && keys.up) tutorialStep = 1;
+    else if (tutorialStep === 1 && (keys.left || keys.right)) tutorialStep = 2;
+    else if (tutorialStep === 2 && keys.down) tutorialStep = 3;
+    else if (tutorialStep === 3 && isSprayingWater) tutorialStep = 4;
+    else if (tutorialStep === 4 && tutorialDoneTimer > 0) {
+      tutorialDoneTimer -= dt;
+      if (tutorialDoneTimer <= 0) tutorialStep = 5;
+    }
 
     // Vehicle physics: acceleration, braking, rolling friction & speed limits
     const cruiseSpeed = Math.min(PHYSICS.maxSpeed - 80, 260 + distance * 0.14);
@@ -1584,6 +1607,40 @@
     ctx.globalAlpha = 1;
   }
 
+  function drawTutorialPrompt() {
+    if (state !== "playing" || tutorialStep >= TUTORIAL_STEPS.length) return;
+    const step = TUTORIAL_STEPS[tutorialStep];
+    const alpha = tutorialStep === 4 ? Math.min(1, tutorialDoneTimer / 0.8) : 1;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    const bw = 340;
+    const bh = 38;
+    const bx = W / 2 - bw / 2;
+    const by = 18;
+
+    ctx.fillStyle = "rgba(255, 253, 245, 0.95)";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 3;
+    roundRect(bx, by, bw, bh, 19);
+    ctx.fill();
+    ctx.stroke();
+
+    // Accent dot showing current mechanic
+    ctx.fillStyle = step.color;
+    ctx.beginPath();
+    ctx.arc(bx + 22, by + bh / 2, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#1e2433";
+    ctx.font = "900 15px 'Trebuchet MS', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(step.text, W / 2 + 8, by + bh / 2 + 1);
+    ctx.restore();
+  }
+
   function drawPopups() {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -1618,6 +1675,7 @@
     drawWaterStream();
     drawClouds();
     drawPopups();
+    drawTutorialPrompt();
 
     // Brief red flash feedback on obstacle collision
     if (hitFlashTimer > 0) {
