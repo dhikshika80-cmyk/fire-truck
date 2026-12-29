@@ -1,0 +1,87 @@
+/**
+ * Lightweight Web Audio API sound helper for Fire Truck Run.
+ * Zero external audio files required.
+ */
+(function () {
+  class SoundFX {
+    constructor() {
+      this.ctx = null;
+      this.muted = false;
+    }
+
+    unlock() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (AudioCtx) {
+          this.ctx = new AudioCtx();
+        }
+      }
+      if (this.ctx && this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    toggleMute() {
+      this.muted = !this.muted;
+      return this.muted;
+    }
+
+    tone({ freq = 440, endFreq = null, duration = 0.12, type = "sine", gain = 0.08 }) {
+      if (this.muted || !this.ctx) return;
+      const now = this.ctx.currentTime;
+      const osc = this.ctx.createOscillator();
+      const vol = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq !== null) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+      }
+      vol.gain.setValueAtTime(gain, now);
+      vol.gain.exponentialRampToValueAtTime(0.001, now + duration);
+      osc.connect(vol);
+      vol.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + duration);
+    }
+
+    playPickup() {
+      this.tone({ freq: 520, endFreq: 880, duration: 0.12, type: "triangle", gain: 0.1 });
+      setTimeout(() => {
+        this.tone({ freq: 780, endFreq: 1120, duration: 0.1, type: "sine", gain: 0.07 });
+      }, 55);
+    }
+
+    playStar() {
+      this.tone({ freq: 660, endFreq: 990, duration: 0.11, type: "triangle", gain: 0.11 });
+      setTimeout(() => {
+        this.tone({ freq: 990, endFreq: 1320, duration: 0.16, type: "triangle", gain: 0.09 });
+      }, 70);
+    }
+
+    playBoost() {
+      // Quick cartoon siren chirp
+      this.tone({ freq: 480, endFreq: 820, duration: 0.18, type: "sawtooth", gain: 0.045 });
+      setTimeout(() => {
+        this.tone({ freq: 820, endFreq: 520, duration: 0.16, type: "sawtooth", gain: 0.04 });
+      }, 140);
+    }
+
+    playCrash() {
+      this.tone({ freq: 180, endFreq: 55, duration: 0.28, type: "square", gain: 0.12 });
+      this.tone({ freq: 110, endFreq: 42, duration: 0.32, type: "sawtooth", gain: 0.1 });
+    }
+
+    playStart() {
+      this.tone({ freq: 440, endFreq: 554, duration: 0.1, type: "triangle", gain: 0.09 });
+      setTimeout(() => this.tone({ freq: 554, endFreq: 659, duration: 0.1, type: "triangle", gain: 0.09 }), 80);
+      setTimeout(() => this.tone({ freq: 659, endFreq: 880, duration: 0.18, type: "triangle", gain: 0.1 }), 160);
+    }
+
+    playGameOver() {
+      this.tone({ freq: 392, endFreq: 330, duration: 0.18, type: "triangle", gain: 0.1 });
+      setTimeout(() => this.tone({ freq: 311, endFreq: 220, duration: 0.32, type: "sawtooth", gain: 0.08 }), 170);
+    }
+  }
+
+  window.SoundFX = SoundFX;
+})();

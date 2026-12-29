@@ -1,0 +1,1085 @@
+/**
+ * Fire Truck Run — 2D HTML5 Canvas Cartoon Racing Game
+ */
+(function () {
+  "use strict";
+
+  const canvas = document.getElementById("gameCanvas");
+  const ctx = canvas.getContext("2d");
+
+  // Logical coordinate system (scales smoothly with CSS)
+  const W = 900;
+  const H = 600;
+  canvas.width = W;
+  canvas.height = H;
+
+  // Road geometry
+  const ROAD_X = 210;
+  const ROAD_W = 480;
+  const LANE_COUNT = 4;
+  const LANE_W = ROAD_W / LANE_COUNT;
+  const SIDEWALK_W = 44;
+
+  // HUD elements
+  const hudScore = document.getElementById("hudScore");
+  const hudSpeed = document.getElementById("hudSpeed");
+  const hudDistance = document.getElementById("hudDistance");
+  const hudBoostFill = document.getElementById("hudBoostFill");
+  const hudLives = document.getElementById("hudLives");
+  const btnMute = document.getElementById("btnMute");
+  const btnPause = document.getElementById("btnPause");
+
+  // Overlays
+  const titleOverlay = document.getElementById("titleOverlay");
+  const pauseOverlay = document.getElementById("pauseOverlay");
+  const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const titleBestScore = document.getElementById("titleBestScore");
+  const finalScore = document.getElementById("finalScore");
+  const finalDistance = document.getElementById("finalDistance");
+  const finalBest = document.getElementById("finalBest");
+
+  const btnStart = document.getElementById("btnStart");
+  const btnResume = document.getElementById("btnResume");
+  const btnRestart = document.getElementById("btnRestart");
+  const btnRestartFromPause = document.getElementById("btnRestartFromPause");
+
+  // Touch controls
+  const touchLeft = document.getElementById("touchLeft");
+  const touchRight = document.getElementById("touchRight");
+  const touchBoost = document.getElementById("touchBoost");
+
+  const sfx = new window.SoundFX();
+
+  const STORAGE_KEY = "fire_truck_run_best_v1";
+  let bestScore = parseInt(localStorage.getItem(STORAGE_KEY) || "0", 10) || 0;
+  titleBestScore.textContent = String(bestScore);
+
+  // Input state
+  const keys = {
+    left: false,
+    right: false,
+    up: false,
+    down: false,
+    boost: false,
+  };
+
+  // Game state
+  let state = "title"; // "title" | "playing" | "paused" | "gameover"
+  let score = 0;
+  let distance = 0;
+  let lives = 3;
+  const MAX_LIVES = 3;
+  let roadScroll = 0;
+  let speed = 260; // px/s
+  let targetBaseSpeed = 260;
+  let boostEnergy = 100;
+  let isBoosting = false;
+  let boostSirenCooldown = 0;
+  let invulnTimer = 0;
+  let shakeTimer = 0;
+  let shakeMagnitude = 0;
+  let time = 0;
+  let lastFrame = performance.now();
+
+  // Player truck
+  const player = {
+    x: ROAD_X + LANE_W * 1.5,
+    y: H - 120,
+    w: 56,
+    h: 102,
+    vx: 0,
+    tilt: 0,
+  };
+
+  // Entities
+  let traffic = [];
+  let pickups = [];
+  let particles = [];
+  let popups = [];
+  let props = [];
+  let clouds = [];
+
+  let trafficSpawnTimer = 0.7;
+  let pickupSpawnTimer = 1.4;
+
+  // Palette for cartoon city
+  const BUILDING_COLORS = ["#ff8787", "#ffd43b", "#74c0fc", "#ffa94d", "#b197fc", "#63e6be", "#ff9ec4"];
+  const ROOF_COLORS = ["#c92a2a", "#e67700", "#1864ab", "#d9480f", "#5f3dc4", "#099268", "#c2255c"];
+  const CAR_PALETTES = [
+    { body: "#ffd43b", roof: "#fff3bf", type: "taxi" },
+    { body: "#339af0", roof: "#a5d8ff", type: "sedan" },
+    { body: "#51cf66", roof: "#b2f2bb", type: "sedan" },
+    { body: "#ff922b", roof: "#ffd8a8", type: "van" },
+    { body: "#cc5de8", roof: "#eebefa", type: "sedan" },
+    { body: "#20c997", roof: "#96f2d7", type: "van" },
+  ];
+
+  // Helper: rounded rectangle path
+  function roundRect(x, y, w, h, r) {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.arcTo(x + w, y, x + w, y + h, radius);
+    ctx.arcTo(x + w, y + h, x, y + h, radius);
+    ctx.arcTo(x, y + h, x, y, radius);
+    ctx.arcTo(x, y, x + w, y, radius);
+    ctx.closePath();
+  }
+
+  function laneCenter(laneIndex) {
+    return ROAD_X + laneIndex * LANE_W + LANE_W / 2;
+  }
+
+  function initCityProps() {
+    props = [];
+    for (let y = -160; y < H + 160; y += 130) {
+      props.push(makeCityProp("left", y + Math.random() * 20));
+      props.push(makeCityProp("right", y + Math.random() * 20));
+    }
+    clouds = [];
+    for (let i = 0; i < 6; i++) {
+      clouds.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        scale: 0.7 + Math.random() * 0.7,
+        speed: 18 + Math.random() * 24,
+      });
+    }
+  }
+
+  function makeCityProp(side, y) {
+    const roll = Math.random();
+    if (roll < 0.58) {
+      const idx = Math.floor(Math.random() * BUILDING_COLORS.length);
+      return {
+        kind: "building",
+        side,
+        y,
+        w: 96 + Math.random() * 34,
+        h: 76 + Math.random() * 28,
+        color: BUILDING_COLORS[idx],
+        roof: ROOF_COLORS[idx],
+        windows: Math.random() > 0.3 ? 3 : 2,
+      };
+    } else if (roll < 0.85) {
+      return {
+        kind: "tree",
+        side,
+        y,
+        r: 22 + Math.random() * 10,
+        shade: Math.random() > 0.5 ? "#2f9e44" : "#37b24d",
+      };
+    } else {
+      return {
+        kind: "hydrant",
+        side,
+        y,
+      };
+    }
+  }
+
+  function renderHearts() {
+    hudLives.innerHTML = "";
+    for (let i = 0; i < MAX_LIVES; i++) {
+      const span = document.createElement("span");
+      span.textContent = "❤️";
+      if (i >= lives) span.className = "heart-lost";
+      hudLives.appendChild(span);
+    }
+    hudLives.setAttribute("aria-label", `${lives} of ${MAX_LIVES} hearts`);
+  }
+
+  function updateHUD() {
+    hudScore.textContent = String(Math.floor(score));
+    hudSpeed.textContent = String(Math.round(speed * 0.24));
+    hudDistance.textContent = String(Math.floor(distance));
+    hudBoostFill.style.width = `${Math.max(0, Math.min(100, boostEnergy))}%`;
+    renderHearts();
+  }
+
+  function resetGame() {
+    score = 0;
+    distance = 0;
+    lives = MAX_LIVES;
+    speed = 260;
+    targetBaseSpeed = 260;
+    boostEnergy = 100;
+    isBoosting = false;
+    invulnTimer = 0;
+    shakeTimer = 0;
+    traffic = [];
+    pickups = [];
+    particles = [];
+    popups = [];
+    trafficSpawnTimer = 0.65;
+    pickupSpawnTimer = 1.2;
+
+    player.x = ROAD_X + LANE_W * 1.5;
+    player.y = H - 120;
+    player.vx = 0;
+    player.tilt = 0;
+
+    updateHUD();
+  }
+
+  function startGame() {
+    sfx.unlock();
+    sfx.playStart();
+    resetGame();
+    state = "playing";
+    titleOverlay.classList.add("hidden");
+    pauseOverlay.classList.add("hidden");
+    gameOverOverlay.classList.add("hidden");
+    btnPause.disabled = false;
+    btnPause.textContent = "⏸";
+  }
+
+  function togglePause() {
+    if (state === "playing") {
+      state = "paused";
+      pauseOverlay.classList.remove("hidden");
+      btnPause.textContent = "▶";
+    } else if (state === "paused") {
+      state = "playing";
+      pauseOverlay.classList.add("hidden");
+      btnPause.textContent = "⏸";
+      lastFrame = performance.now();
+    }
+  }
+
+  function endGame() {
+    state = "gameover";
+    btnPause.disabled = true;
+    sfx.playGameOver();
+
+    const finalScoreInt = Math.floor(score);
+    if (finalScoreInt > bestScore) {
+      bestScore = finalScoreInt;
+      localStorage.setItem(STORAGE_KEY, String(bestScore));
+      titleBestScore.textContent = String(bestScore);
+    }
+
+    finalScore.textContent = String(finalScoreInt);
+    finalDistance.textContent = `${Math.floor(distance)} m`;
+    finalBest.textContent = String(bestScore);
+    gameOverOverlay.classList.remove("hidden");
+  }
+
+  function spawnTraffic() {
+    const lane = Math.floor(Math.random() * LANE_COUNT);
+    const x = laneCenter(lane);
+
+    // Avoid spawning right on top of another vehicle in the same lane
+    for (const v of traffic) {
+      if (Math.abs(v.x - x) < 20 && v.y < 140) return;
+    }
+
+    const roll = Math.random();
+    if (roll < 0.16) {
+      // Road cone / barrier
+      traffic.push({
+        kind: "cone",
+        x,
+        y: -70,
+        w: 44,
+        h: 34,
+        speed: 0,
+      });
+    } else {
+      const palette = CAR_PALETTES[Math.floor(Math.random() * CAR_PALETTES.length)];
+      const isVan = palette.type === "van";
+      traffic.push({
+        kind: "car",
+        x,
+        y: -120,
+        w: isVan ? 54 : 50,
+        h: isVan ? 96 : 84,
+        speed: 75 + Math.random() * 90,
+        body: palette.body,
+        roof: palette.roof,
+        type: palette.type,
+      });
+    }
+  }
+
+  function spawnPickup() {
+    const lane = Math.floor(Math.random() * LANE_COUNT);
+    const x = laneCenter(lane);
+    const roll = Math.random();
+    const kind = roll < 0.65 ? "water" : roll < 0.9 ? "star" : "heart";
+
+    pickups.push({
+      kind,
+      x,
+      y: -50,
+      r: 20,
+      bob: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function addParticles(x, y, count, colors, spread = 120) {
+    for (let i = 0; i < count; i++) {
+      const angle = Math.random() * Math.PI * 2;
+      const spd = 40 + Math.random() * spread;
+      particles.push({
+        x,
+        y,
+        vx: Math.cos(angle) * spd,
+        vy: Math.sin(angle) * spd,
+        r: 4 + Math.random() * 6,
+        color: colors[Math.floor(Math.random() * colors.length)],
+        life: 0.35 + Math.random() * 0.3,
+        maxLife: 0.65,
+      });
+    }
+  }
+
+  function addPopup(x, y, text, color = "#ffd43b") {
+    popups.push({
+      x,
+      y,
+      text,
+      color,
+      life: 0.85,
+      maxLife: 0.85,
+    });
+  }
+
+  function rectsOverlap(a, b, pad = 6) {
+    return (
+      Math.abs(a.x - b.x) < (a.w + b.w) / 2 - pad &&
+      Math.abs(a.y - b.y) < (a.h + b.h) / 2 - pad
+    );
+  }
+
+  // ===== Update Loop =====
+  function update(dt) {
+    time += dt;
+
+    // Gentle scrolling even on title screen so the city feels alive
+    const previewScroll = state === "title" ? 130 : 0;
+    const activeScroll = state === "playing" ? speed : previewScroll;
+
+    roadScroll = (roadScroll + activeScroll * dt) % 120;
+
+    // Move city props
+    for (const p of props) {
+      p.y += activeScroll * dt;
+      if (p.y > H + 120) {
+        Object.assign(p, makeCityProp(p.side, -130));
+      }
+    }
+
+    // Move clouds
+    for (const c of clouds) {
+      c.y += (c.speed + activeScroll * 0.12) * dt;
+      if (c.y > H + 80) {
+        c.y = -80;
+        c.x = Math.random() * W;
+      }
+    }
+
+    if (state !== "playing") {
+      // Idle exhaust on title screen
+      if (state === "title" && Math.random() < 0.18) {
+        particles.push({
+          x: player.x - 14 + Math.random() * 8,
+          y: player.y + player.h / 2 + 4,
+          vx: (Math.random() - 0.5) * 16,
+          vy: 60,
+          r: 6 + Math.random() * 4,
+          color: "rgba(255,255,255,0.75)",
+          life: 0.4,
+          maxLife: 0.4,
+        });
+      }
+      updateParticles(dt);
+      return;
+    }
+
+    // Difficulty ramp
+    targetBaseSpeed = Math.min(540, 260 + distance * 0.14);
+
+    // Boost logic
+    if (keys.boost && boostEnergy > 4) {
+      if (!isBoosting && boostSirenCooldown <= 0) {
+        sfx.playBoost();
+        boostSirenCooldown = 0.65;
+      }
+      isBoosting = true;
+      boostEnergy = Math.max(0, boostEnergy - 38 * dt);
+    } else {
+      isBoosting = false;
+      boostEnergy = Math.min(100, boostEnergy + 9 * dt);
+    }
+    if (boostSirenCooldown > 0) boostSirenCooldown -= dt;
+
+    // Speed control
+    let desiredSpeed = targetBaseSpeed;
+    if (keys.up) desiredSpeed += 110;
+    if (keys.down) desiredSpeed -= 120;
+    if (isBoosting) desiredSpeed += 190;
+    desiredSpeed = Math.max(140, Math.min(720, desiredSpeed));
+    speed += (desiredSpeed - speed) * Math.min(1, dt * 6);
+
+    // Steering
+    const steerInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+    const steerMax = isBoosting ? 390 : 320;
+    player.vx += (steerInput * steerMax - player.vx) * Math.min(1, dt * 11);
+    player.x += player.vx * dt;
+
+    const minX = ROAD_X + player.w / 2 + 10;
+    const maxX = ROAD_X + ROAD_W - player.w / 2 - 10;
+    if (player.x < minX) {
+      player.x = minX;
+      player.vx = 0;
+    } else if (player.x > maxX) {
+      player.x = maxX;
+      player.vx = 0;
+    }
+    player.tilt += (steerInput * 0.12 - player.tilt) * Math.min(1, dt * 10);
+
+    // Exhaust particles when boosting or driving fast
+    if (Math.random() < (isBoosting ? 0.9 : 0.25)) {
+      particles.push({
+        x: player.x + (Math.random() < 0.5 ? -16 : 16),
+        y: player.y + player.h / 2 + 2,
+        vx: (Math.random() - 0.5) * 30,
+        vy: 90 + Math.random() * 50,
+        r: isBoosting ? 7 + Math.random() * 5 : 4 + Math.random() * 4,
+        color: isBoosting ? (Math.random() < 0.5 ? "#ffd43b" : "#ff6b6b") : "rgba(255,255,255,0.7)",
+        life: 0.28,
+        maxLife: 0.28,
+      });
+    }
+
+    // Distance & passive score
+    const distDelta = (speed * dt) / 28;
+    distance += distDelta;
+    score += distDelta * (isBoosting ? 1.8 : 1.0);
+
+    // Timers
+    if (invulnTimer > 0) invulnTimer -= dt;
+    if (shakeTimer > 0) shakeTimer -= dt;
+
+    // Spawn traffic
+    trafficSpawnTimer -= dt;
+    if (trafficSpawnTimer <= 0) {
+      spawnTraffic();
+      const difficultyFactor = Math.min(0.65, distance / 1800);
+      trafficSpawnTimer = 1.05 - difficultyFactor + Math.random() * 0.45;
+    }
+
+    // Spawn pickups
+    pickupSpawnTimer -= dt;
+    if (pickupSpawnTimer <= 0) {
+      spawnPickup();
+      pickupSpawnTimer = 1.6 + Math.random() * 1.1;
+    }
+
+    // Update traffic
+    for (let i = traffic.length - 1; i >= 0; i--) {
+      const v = traffic[i];
+      v.y += (speed - v.speed) * dt;
+
+      if (v.y > H + 120) {
+        traffic.splice(i, 1);
+        continue;
+      }
+
+      if (invulnTimer <= 0 && rectsOverlap(player, v, 8)) {
+        traffic.splice(i, 1);
+        lives -= 1;
+        invulnTimer = 1.35;
+        shakeTimer = 0.3;
+        shakeMagnitude = 10;
+        speed = Math.max(150, speed * 0.55);
+        sfx.playCrash();
+        addParticles(player.x, player.y - 10, 18, ["#ff3b30", "#ffd43b", "#ffffff", "#495057"], 180);
+        addPopup(player.x, player.y - 54, "OUCH!", "#ff3b30");
+
+        if (lives <= 0) {
+          updateHUD();
+          endGame();
+          return;
+        }
+      }
+    }
+
+    // Update pickups
+    for (let i = pickups.length - 1; i >= 0; i--) {
+      const p = pickups[i];
+      p.y += speed * dt;
+      p.bob += dt * 5;
+
+      if (p.y > H + 60) {
+        pickups.splice(i, 1);
+        continue;
+      }
+
+      const dx = player.x - p.x;
+      const dy = player.y - p.y;
+      if (Math.hypot(dx, dy) < 48) {
+        pickups.splice(i, 1);
+        if (p.kind === "water") {
+          score += 50;
+          boostEnergy = Math.min(100, boostEnergy + 28);
+          sfx.playPickup();
+          addParticles(p.x, p.y, 12, ["#339af0", "#74c0fc", "#ffffff"], 130);
+          addPopup(p.x, p.y - 20, "+50 💧", "#29b6f6");
+        } else if (p.kind === "star") {
+          score += 150;
+          boostEnergy = Math.min(100, boostEnergy + 15);
+          sfx.playStar();
+          addParticles(p.x, p.y, 16, ["#ffd43b", "#ffe066", "#ffffff"], 160);
+          addPopup(p.x, p.y - 20, "+150 ⭐", "#ffd43b");
+        } else if (p.kind === "heart") {
+          if (lives < MAX_LIVES) {
+            lives += 1;
+            addPopup(p.x, p.y - 20, "+1 HP ❤️", "#ff6b6b");
+          } else {
+            score += 200;
+            addPopup(p.x, p.y - 20, "+200 ❤️", "#ff6b6b");
+          }
+          sfx.playStar();
+          addParticles(p.x, p.y, 14, ["#ff6b6b", "#ffc9c9", "#ffffff"], 140);
+        }
+      }
+    }
+
+    updateParticles(dt);
+    updateHUD();
+  }
+
+  function updateParticles(dt) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const pt = particles[i];
+      pt.x += pt.vx * dt;
+      pt.y += pt.vy * dt;
+      pt.life -= dt;
+      if (pt.life <= 0) particles.splice(i, 1);
+    }
+
+    for (let i = popups.length - 1; i >= 0; i--) {
+      const pop = popups[i];
+      pop.y -= 55 * dt;
+      pop.life -= dt;
+      if (pop.life <= 0) popups.splice(i, 1);
+    }
+  }
+
+  // ===== Drawing =====
+  function drawEnvironment() {
+    // Lush cartoon grass sides
+    ctx.fillStyle = "#6fd649";
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle striped grass bands scrolling
+    ctx.fillStyle = "#63ca3e";
+    for (let y = -120; y < H + 120; y += 120) {
+      ctx.fillRect(0, y + roadScroll, ROAD_X - SIDEWALK_W, 60);
+      ctx.fillRect(ROAD_X + ROAD_W + SIDEWALK_W, y + roadScroll, W - (ROAD_X + ROAD_W + SIDEWALK_W), 60);
+    }
+
+    // Sidewalks
+    ctx.fillStyle = "#e9ecef";
+    ctx.fillRect(ROAD_X - SIDEWALK_W, 0, SIDEWALK_W, H);
+    ctx.fillRect(ROAD_X + ROAD_W, 0, SIDEWALK_W, H);
+
+    // Sidewalk seam lines
+    ctx.strokeStyle = "#ced4da";
+    ctx.lineWidth = 2;
+    for (let y = -120; y < H + 120; y += 60) {
+      const sy = y + roadScroll;
+      ctx.beginPath();
+      ctx.moveTo(ROAD_X - SIDEWALK_W, sy);
+      ctx.lineTo(ROAD_X, sy);
+      ctx.moveTo(ROAD_X + ROAD_W, sy);
+      ctx.lineTo(ROAD_X + ROAD_W + SIDEWALK_W, sy);
+      ctx.stroke();
+    }
+
+    // Red/white cartoon curbs
+    const curbW = 10;
+    for (let y = -120; y < H + 120; y += 60) {
+      const sy = y + roadScroll;
+      ctx.fillStyle = Math.floor((y + 120) / 60) % 2 === 0 ? "#ff4d4f" : "#ffffff";
+      ctx.fillRect(ROAD_X - curbW, sy, curbW, 60);
+      ctx.fillRect(ROAD_X + ROAD_W, sy, curbW, 60);
+    }
+
+    // Asphalt road
+    ctx.fillStyle = "#414b5f";
+    ctx.fillRect(ROAD_X, 0, ROAD_W, H);
+
+    // Crisp outer road outlines
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(ROAD_X, 0);
+    ctx.lineTo(ROAD_X, H);
+    ctx.moveTo(ROAD_X + ROAD_W, 0);
+    ctx.lineTo(ROAD_X + ROAD_W, H);
+    ctx.stroke();
+
+    // Dashed lane dividers
+    for (let lane = 1; lane < LANE_COUNT; lane++) {
+      const lx = ROAD_X + lane * LANE_W;
+      if (lane === 2) {
+        // Double yellow center line
+        ctx.strokeStyle = "#ffd43b";
+        ctx.lineWidth = 5;
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.moveTo(lx - 5, 0);
+        ctx.lineTo(lx - 5, H);
+        ctx.moveTo(lx + 5, 0);
+        ctx.lineTo(lx + 5, H);
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+        ctx.lineWidth = 5;
+        ctx.setLineDash([36, 44]);
+        ctx.lineDashOffset = -roadScroll;
+        ctx.beginPath();
+        ctx.moveTo(lx, 0);
+        ctx.lineTo(lx, H);
+        ctx.stroke();
+      }
+    }
+    ctx.setLineDash([]);
+
+    // Draw cartoon city buildings, trees, and fire hydrants
+    for (const p of props) {
+      if (p.kind === "building") drawBuilding(p);
+      else if (p.kind === "tree") drawTree(p);
+      else drawHydrant(p);
+    }
+  }
+
+  function drawBuilding(b) {
+    const x = b.side === "left" ? ROAD_X - SIDEWALK_W - 18 - b.w : ROAD_X + ROAD_W + SIDEWALK_W + 18;
+    const y = b.y - b.h / 2;
+
+    // Ground shadow
+    ctx.fillStyle = "rgba(30, 36, 51, 0.18)";
+    roundRect(x + 8, y + 8, b.w, b.h, 12);
+    ctx.fill();
+
+    // Main building body
+    ctx.fillStyle = b.color;
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 3.5;
+    roundRect(x, y, b.w, b.h, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Cartoon rooftop inset
+    ctx.fillStyle = b.roof;
+    roundRect(x + 12, y + 12, b.w - 24, b.h - 24, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Skylight / AC details
+    ctx.fillStyle = "#e7f5ff";
+    const step = (b.w - 36) / b.windows;
+    for (let i = 0; i < b.windows; i++) {
+      roundRect(x + 20 + i * step, y + b.h / 2 - 10, 14, 20, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  function drawTree(t) {
+    const x = t.side === "left" ? ROAD_X - SIDEWALK_W - 58 : ROAD_X + ROAD_W + SIDEWALK_W + 58;
+    ctx.fillStyle = "rgba(30, 36, 51, 0.18)";
+    ctx.beginPath();
+    ctx.arc(x + 6, t.y + 6, t.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = t.shade;
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(x, t.y, t.r, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bright highlight leaf puff
+    ctx.fillStyle = "#8ce99a";
+    ctx.beginPath();
+    ctx.arc(x - t.r * 0.25, t.y - t.r * 0.25, t.r * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawHydrant(h) {
+    const x = h.side === "left" ? ROAD_X - SIDEWALK_W + 20 : ROAD_X + ROAD_W + SIDEWALK_W - 20;
+    ctx.fillStyle = "#ff3b30";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(x, h.y, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffd43b";
+    ctx.beginPath();
+    ctx.arc(x, h.y, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawClouds() {
+    ctx.fillStyle = "rgba(255, 255, 255, 0.22)";
+    for (const c of clouds) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.scale(c.scale, c.scale);
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.arc(24, -6, 22, 0, Math.PI * 2);
+      ctx.arc(-24, 2, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function drawTraffic() {
+    for (const v of traffic) {
+      if (v.kind === "cone") {
+        // Cartoon road barrier + cones
+        ctx.fillStyle = "rgba(0,0,0,0.22)";
+        roundRect(v.x - v.w / 2 + 4, v.y - v.h / 2 + 5, v.w, v.h, 6);
+        ctx.fill();
+
+        ctx.fillStyle = "#ff922b";
+        ctx.strokeStyle = "#1e2433";
+        ctx.lineWidth = 3;
+        roundRect(v.x - v.w / 2, v.y - v.h / 2 + 6, v.w, 16, 5);
+        ctx.fill();
+        ctx.stroke();
+
+        // White hazard stripe
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(v.x - 10, v.y - v.h / 2 + 8, 8, 12);
+        ctx.fillRect(v.x + 6, v.y - v.h / 2 + 8, 8, 12);
+      } else {
+        drawCartoonCar(v);
+      }
+    }
+  }
+
+  function drawCartoonCar(v) {
+    ctx.save();
+    ctx.translate(v.x, v.y);
+
+    // Drop shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.26)";
+    roundRect(-v.w / 2 + 5, -v.h / 2 + 6, v.w, v.h, 12);
+    ctx.fill();
+
+    // Wheels
+    ctx.fillStyle = "#1e2433";
+    roundRect(-v.w / 2 - 4, -v.h / 2 + 12, 8, 18, 3);
+    ctx.fill();
+    roundRect(v.w / 2 - 4, -v.h / 2 + 12, 8, 18, 3);
+    ctx.fill();
+    roundRect(-v.w / 2 - 4, v.h / 2 - 30, 8, 18, 3);
+    ctx.fill();
+    roundRect(v.w / 2 - 4, v.h / 2 - 30, 8, 18, 3);
+    ctx.fill();
+
+    // Body
+    ctx.fillStyle = v.body;
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 3;
+    roundRect(-v.w / 2, -v.h / 2, v.w, v.h, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Roof
+    ctx.fillStyle = v.roof;
+    roundRect(-v.w / 2 + 7, -v.h / 2 + 16, v.w - 14, v.h - 36, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    // Windshield
+    ctx.fillStyle = "#339af0";
+    roundRect(-v.w / 2 + 9, -v.h / 2 + 10, v.w - 18, 13, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // Taxi checker sign
+    if (v.type === "taxi") {
+      ctx.fillStyle = "#ffffff";
+      roundRect(-10, -4, 20, 8, 3);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    // Taillights
+    ctx.fillStyle = "#ff3b30";
+    ctx.fillRect(-v.w / 2 + 6, v.h / 2 - 6, 10, 4);
+    ctx.fillRect(v.w / 2 - 16, v.h / 2 - 6, 10, 4);
+
+    ctx.restore();
+  }
+
+  function drawPickups() {
+    for (const p of pickups) {
+      const bobY = Math.sin(p.bob) * 4;
+      ctx.save();
+      ctx.translate(p.x, p.y + bobY);
+
+      // Soft halo
+      ctx.fillStyle = p.kind === "water" ? "rgba(51,154,240,0.28)" : p.kind === "star" ? "rgba(255,212,59,0.35)" : "rgba(255,107,107,0.3)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Badge circle
+      ctx.fillStyle = "#ffffff";
+      ctx.strokeStyle = "#1e2433";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = "bold 20px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      const emoji = p.kind === "water" ? "💧" : p.kind === "star" ? "⭐" : "❤️";
+      ctx.fillText(emoji, 0, 1);
+
+      ctx.restore();
+    }
+  }
+
+  function drawFireTruck() {
+    // Blink slightly during post-crash invulnerability
+    if (invulnTimer > 0 && Math.floor(time * 16) % 2 === 0) return;
+
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(player.tilt);
+
+    const hw = player.w / 2;
+    const hh = player.h / 2;
+
+    // Shadow
+    ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+    roundRect(-hw + 6, -hh + 8, player.w, player.h, 12);
+    ctx.fill();
+
+    // Tires
+    ctx.fillStyle = "#1e2433";
+    roundRect(-hw - 5, -hh + 14, 9, 20, 4);
+    ctx.fill();
+    roundRect(hw - 4, -hh + 14, 9, 20, 4);
+    ctx.fill();
+    roundRect(-hw - 5, hh - 34, 9, 22, 4);
+    ctx.fill();
+    roundRect(hw - 4, hh - 34, 9, 22, 4);
+    ctx.fill();
+
+    // Main red chassis
+    ctx.fillStyle = "#ff3b30";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 3.5;
+    roundRect(-hw, -hh, player.w, player.h, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // White & yellow cartoon racing stripe along the sides
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(-hw + 2, -hh + 26, 6, player.h - 32);
+    ctx.fillRect(hw - 8, -hh + 26, 6, player.h - 32);
+
+    ctx.fillStyle = "#ffd43b";
+    ctx.fillRect(-hw + 2, -hh + 20, player.w - 4, 6);
+
+    // Front cab windshield
+    ctx.fillStyle = "#74c0fc";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2.5;
+    roundRect(-hw + 8, -hh + 6, player.w - 16, 15, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Roof reflection
+    ctx.fillStyle = "#ff6b6b";
+    roundRect(-hw + 9, -hh + 28, player.w - 18, 12, 4);
+    ctx.fill();
+
+    // Top Ladder
+    ctx.fillStyle = "#e9ecef";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2.5;
+    roundRect(-12, -hh + 42, 24, 52, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2.5;
+    for (let ry = -hh + 50; ry <= hh - 14; ry += 10) {
+      ctx.beginPath();
+      ctx.moveTo(-10, ry);
+      ctx.lineTo(10, ry);
+      ctx.stroke();
+    }
+
+    // Flashing Siren Lightbar
+    const sirenFlash = Math.floor(time * (isBoosting ? 18 : 8)) % 2 === 0;
+    const redGlow = sirenFlash ? 18 : 4;
+    const blueGlow = sirenFlash ? 4 : 18;
+
+    ctx.save();
+    ctx.shadowColor = "#ff3b30";
+    ctx.shadowBlur = redGlow;
+    ctx.fillStyle = sirenFlash ? "#ff6b6b" : "#c92a2a";
+    roundRect(-16, -hh + 26, 14, 9, 4);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    ctx.shadowColor = "#29b6f6";
+    ctx.shadowBlur = blueGlow;
+    ctx.fillStyle = sirenFlash ? "#1864ab" : "#4fc3f7";
+    roundRect(2, -hh + 26, 14, 9, 4);
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2;
+    roundRect(-16, -hh + 26, 14, 9, 4);
+    ctx.stroke();
+    roundRect(2, -hh + 26, 14, 9, 4);
+    ctx.stroke();
+
+    // Headlights
+    ctx.fillStyle = "#fff3bf";
+    ctx.fillRect(-hw + 8, -hh + 1, 10, 4);
+    ctx.fillRect(hw - 18, -hh + 1, 10, 4);
+
+    ctx.restore();
+  }
+
+  function drawParticles() {
+    for (const pt of particles) {
+      const alpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = pt.color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawPopups() {
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    for (const pop of popups) {
+      const alpha = Math.max(0, pop.life / pop.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.font = "900 22px 'Trebuchet MS', sans-serif";
+      ctx.strokeStyle = "#1e2433";
+      ctx.lineWidth = 5;
+      ctx.strokeText(pop.text, pop.x, pop.y);
+      ctx.fillStyle = pop.color;
+      ctx.fillText(pop.text, pop.x, pop.y);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function render() {
+    ctx.save();
+    if (shakeTimer > 0) {
+      const ox = (Math.random() - 0.5) * shakeMagnitude * 2;
+      const oy = (Math.random() - 0.5) * shakeMagnitude * 2;
+      ctx.translate(ox, oy);
+    }
+
+    drawEnvironment();
+    drawPickups();
+    drawTraffic();
+    drawParticles();
+    drawFireTruck();
+    drawClouds();
+    drawPopups();
+
+    ctx.restore();
+  }
+
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastFrame) / 1000);
+    lastFrame = now;
+    update(dt);
+    render();
+    requestAnimationFrame(loop);
+  }
+
+  // ===== Event Listeners =====
+  function setKey(e, isDown) {
+    const code = e.code;
+    if (code === "ArrowLeft" || code === "KeyA") keys.left = isDown;
+    if (code === "ArrowRight" || code === "KeyD") keys.right = isDown;
+    if (code === "ArrowUp" || code === "KeyW") keys.up = isDown;
+    if (code === "ArrowDown" || code === "KeyS") keys.down = isDown;
+    if (code === "Space") {
+      keys.boost = isDown;
+      if (state === "playing") e.preventDefault();
+    }
+    if (isDown && (code === "KeyP" || code === "Escape")) {
+      if (state === "playing" || state === "paused") togglePause();
+    }
+    if (isDown && code === "KeyM") {
+      const muted = sfx.toggleMute();
+      btnMute.textContent = muted ? "🔇" : "🔊";
+    }
+    if (isDown && (code === "Enter" || code === "Space") && state === "title") {
+      startGame();
+    }
+  }
+
+  window.addEventListener("keydown", (e) => setKey(e, true));
+  window.addEventListener("keyup", (e) => setKey(e, false));
+
+  btnStart.addEventListener("click", startGame);
+  btnRestart.addEventListener("click", startGame);
+  btnRestartFromPause.addEventListener("click", startGame);
+  btnResume.addEventListener("click", togglePause);
+  btnPause.addEventListener("click", togglePause);
+  btnMute.addEventListener("click", () => {
+    sfx.unlock();
+    const muted = sfx.toggleMute();
+    btnMute.textContent = muted ? "🔇" : "🔊";
+  });
+
+  function bindTouch(el, prop) {
+    if (!el) return;
+    const on = (e) => {
+      e.preventDefault();
+      sfx.unlock();
+      keys[prop] = true;
+    };
+    const off = (e) => {
+      e.preventDefault();
+      keys[prop] = false;
+    };
+    el.addEventListener("touchstart", on, { passive: false });
+    el.addEventListener("touchend", off, { passive: false });
+    el.addEventListener("mousedown", on);
+    el.addEventListener("mouseup", off);
+    el.addEventListener("mouseleave", off);
+  }
+
+  bindTouch(touchLeft, "left");
+  bindTouch(touchRight, "right");
+  bindTouch(touchBoost, "boost");
+
+  // Boot
+  initCityProps();
+  resetGame();
+  requestAnimationFrame(loop);
+})();

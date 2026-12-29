@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Fire Truck Run</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="game-shell">
+    <!-- Top HUD Bar -->
+    <header class="hud-bar" aria-label="Game Heads-Up Display">
+      <div class="hud-brand">
+        <span class="brand-badge">🚒</span>
+        <span class="brand-title">FIRE TRUCK RUN</span>
+      </div>
+
+      <div class="hud-stats">
+        <div class="stat-pill stat-score" title="Score">
+          <span class="stat-label">SCORE</span>
+          <span class="stat-value" id="hudScore">0</span>
+        </div>
+
+        <div class="stat-pill stat-speed" title="Speed">
+          <span class="stat-label">SPEED</span>
+          <span class="stat-value"><span id="hudSpeed">0</span> <small>MPH</small></span>
+        </div>
+
+        <div class="stat-pill stat-distance" title="Distance">
+          <span class="stat-label">DIST</span>
+          <span class="stat-value"><span id="hudDistance">0</span> <small>m</small></span>
+        </div>
+
+        <div class="stat-pill stat-boost" title="Siren Boost (SPACE)">
+          <span class="stat-label">BOOST</span>
+          <div class="boost-track">
+            <div class="boost-fill" id="hudBoostFill"></div>
+          </div>
+        </div>
+
+        <div class="stat-pill stat-lives" title="Truck Health">
+          <span class="stat-label">HP</span>
+          <div class="hearts" id="hudLives" aria-label="3 hearts"></div>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button class="icon-btn" id="btnMute" type="button" aria-label="Toggle Sound" title="Toggle Sound (M)">🔊</button>
+        <button class="icon-btn" id="btnPause" type="button" aria-label="Pause Game" title="Pause (P)" disabled>⏸</button>
+      </div>
+    </header>
+
+    <!-- Single-Screen Canvas Stage -->
+    <main class="stage-wrap">
+      <canvas id="gameCanvas" width="900" height="600" aria-label="Fire Truck Run game canvas"></canvas>
+
+      <!-- Title Overlay -->
+      <section class="overlay overlay-title" id="titleOverlay">
+        <div class="cartoon-card">
+          <div class="card-siren">
+            <span class="siren-light red"></span>
+            <span class="siren-light blue"></span>
+          </div>
+          <h1 class="game-title">FIRE TRUCK<br /><span>RUN!</span></h1>
+          <p class="game-subtitle">Race through the cartoon city, dodge traffic, and grab water drops!</p>
+
+          <div class="controls-legend">
+            <div class="legend-item"><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd> Steer</div>
+            <div class="legend-item"><kbd>↑</kbd><kbd>↓</kbd> / <kbd>W</kbd><kbd>S</kbd> Gas / Brake</div>
+            <div class="legend-item"><kbd>SPACE</kbd> Siren Boost</div>
+          </div>
+
+          <button class="cta-btn" id="btnStart" type="button">PLAY NOW</button>
+          <div class="best-score-badge">BEST: <span id="titleBestScore">0</span></div>
+        </div>
+      </section>
+
+      <!-- Pause Overlay -->
+      <section class="overlay hidden" id="pauseOverlay">
+        <div class="cartoon-card small-card">
+          <h2 class="overlay-heading">PAUSED</h2>
+          <p class="game-subtitle">Take a breather, Chief!</p>
+          <div class="btn-stack">
+            <button class="cta-btn" id="btnResume" type="button">RESUME</button>
+            <button class="secondary-btn" id="btnRestartFromPause" type="button">RESTART</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Game Over Overlay -->
+      <section class="overlay hidden" id="gameOverOverlay">
+        <div class="cartoon-card">
+          <h2 class="overlay-heading gameover-heading">CRASH!</h2>
+          <p class="game-subtitle">The truck needs a quick tune-up.</p>
+
+          <div class="summary-grid">
+            <div class="summary-box">
+              <span class="summary-label">SCORE</span>
+              <span class="summary-value" id="finalScore">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">DISTANCE</span>
+              <span class="summary-value" id="finalDistance">0 m</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">BEST</span>
+              <span class="summary-value" id="finalBest">0</span>
+            </div>
+          </div>
+
+          <button class="cta-btn" id="btnRestart" type="button">RACE AGAIN</button>
+        </div>
+      </section>
+
+      <!-- On-screen Touch Controls (shown on touch/narrow viewports) -->
+      <div class="touch-controls" id="touchControls" aria-hidden="true">
+        <div class="touch-group">
+          <button class="touch-btn" id="touchLeft" type="button" aria-label="Steer Left">◀</button>
+          <button class="touch-btn" id="touchRight" type="button" aria-label="Steer Right">▶</button>
+        </div>
+        <button class="touch-btn touch-boost" id="touchBoost" type="button" aria-label="Siren Boost">🚨</button>
+      </div>
+    </main>
+
+    <!-- Compact Footer Bar -->
+    <footer class="hud-footer">
+      <span><kbd>←</kbd><kbd>→</kbd> Steer</span>
+      <span><kbd>↑</kbd><kbd>↓</kbd> Speed</span>
+      <span><kbd>SPACE</kbd> Boost</span>
+      <span><kbd>P</kbd> Pause</span>
+      <span><kbd>M</kbd> Sound</span>
+    </footer>
+  </div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
