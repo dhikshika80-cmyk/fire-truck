@@ -497,6 +497,16 @@
       phase: Math.random() * Math.PI * 2,
       warnCooldown: 0,
     });
+    // Place a guarded fire target directly behind the locked gate
+    fireTargets.push({
+      kind: "vehicle",
+      x: laneCenter(gateLane),
+      y: -340,
+      r: 34,
+      phase: Math.random() * Math.PI * 2,
+      hp: 100,
+      extinguished: false,
+    });
   }
 
   function spawnFireTarget() {
