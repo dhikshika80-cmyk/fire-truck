@@ -476,17 +476,22 @@
   }
 
   function spawnSwitch() {
-    const switchLane = Math.floor(Math.random() * LANE_COUNT);
-    const gateLane = (switchLane + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
+    const switchLane1 = Math.floor(Math.random() * LANE_COUNT);
+    const switchLane2 = (switchLane1 + 1 + Math.floor(Math.random() * (LANE_COUNT - 1))) % LANE_COUNT;
+    const gateLane = Math.floor(Math.random() * LANE_COUNT);
     switches.push({
-      x: laneCenter(switchLane),
-      y: -60,
+      x: laneCenter(switchLane1),
+      y: -50,
+      x2: laneCenter(switchLane2),
+      y2: -150,
       gateX: laneCenter(gateLane),
-      gateY: -220, // barrier sits further ahead on the route
+      gateY: -260, // barrier sits ahead on the route
       r: 30,
+      step1: false,
       activated: false,
       openProgress: 0,
       phase: Math.random() * Math.PI * 2,
+      warnCooldown: 0,
     });
   }
 
@@ -793,24 +798,39 @@
       switchSpawnTimer = currentLevel >= 2 ? 5.2 + Math.random() * 2.5 : 8.5 + Math.random() * 3.0;
     }
 
-    // Update switches & linked road barriers
+    // Update sequential switches (1 -> 2) & linked road barriers
     for (let i = switches.length - 1; i >= 0; i--) {
       const sw = switches[i];
       sw.y += speed * dt;
+      sw.y2 += speed * dt;
       sw.gateY += speed * dt;
       sw.phase += dt * 7;
+      if (sw.warnCooldown > 0) sw.warnCooldown -= dt;
 
       if (sw.gateY > H + 100 && sw.y > H + 100) {
         switches.splice(i, 1);
         continue;
       }
 
-      // Activate switch when player drives into trigger zone
-      if (!sw.activated && Math.hypot(player.x - sw.x, player.y - sw.y) < 52) {
-        sw.activated = true;
+      // Step 1 trigger zone
+      if (!sw.step1 && Math.hypot(player.x - sw.x, player.y - sw.y) < 52) {
+        sw.step1 = true;
         sfx.playPickup();
-        addParticles(sw.x, sw.y, 14, ["#51cf66", "#ffd43b", "#ffffff"], 130);
-        awardScore(100, sw.x, sw.y - 26, "GATE OPEN! +100", "#51cf66");
+        addParticles(sw.x, sw.y, 12, ["#ffd43b", "#51cf66", "#ffffff"], 120);
+        awardScore(50, sw.x, sw.y - 26, "SWITCH 1 ✓", "#ffd43b");
+      }
+
+      // Step 2 trigger zone (requires Step 1 first!)
+      if (!sw.activated && Math.hypot(player.x - sw.x2, player.y - sw.y2) < 52) {
+        if (sw.step1) {
+          sw.activated = true;
+          sfx.playStar();
+          addParticles(sw.x2, sw.y2, 16, ["#51cf66", "#ffd43b", "#ffffff"], 140);
+          awardScore(150, sw.x2, sw.y2 - 26, "SEQUENCE CLEAR! +150", "#51cf66");
+        } else if (sw.warnCooldown <= 0) {
+          sw.warnCooldown = 0.9;
+          addPopup(sw.x2, sw.y2 - 26, "HIT #1 FIRST!", "#ff922b");
+        }
       }
 
       if (sw.activated && sw.openProgress < 1) {
@@ -1400,39 +1420,56 @@
     ctx.restore();
   }
 
+  function drawSwitchPad(x, y, label, done, phase) {
+    ctx.save();
+    ctx.translate(x, y);
+    const pulse = 1 + Math.sin(phase) * 0.08;
+
+    ctx.fillStyle = done ? "rgba(81, 207, 102, 0.32)" : "rgba(255, 212, 59, 0.35)";
+    ctx.strokeStyle = done ? "#2f9e44" : "#f08c00";
+    ctx.lineWidth = 3;
+    ctx.setLineDash([6, 4]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 30 * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = done ? "#2f9e44" : "#ffd43b";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = done ? "#ffffff" : "#1e2433";
+    ctx.font = "900 13px 'Trebuchet MS', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(done ? "✓" : label, 0, 1);
+    ctx.restore();
+  }
+
   function drawSwitches() {
     for (const sw of switches) {
-      // 1. Trigger zone pad
+      // Connector line showing sequence 1 -> 2 -> Gate
       ctx.save();
-      ctx.translate(sw.x, sw.y);
-      const pulse = 1 + Math.sin(sw.phase) * 0.08;
-
-      ctx.fillStyle = sw.activated ? "rgba(81, 207, 102, 0.32)" : "rgba(255, 212, 59, 0.35)";
-      ctx.strokeStyle = sw.activated ? "#2f9e44" : "#f08c00";
+      ctx.strokeStyle = sw.activated ? "rgba(81, 207, 102, 0.45)" : "rgba(255, 212, 59, 0.4)";
       ctx.lineWidth = 3;
-      ctx.setLineDash([6, 4]);
+      ctx.setLineDash([6, 6]);
       ctx.beginPath();
-      ctx.arc(0, 0, sw.r * pulse, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(sw.x, sw.y);
+      ctx.lineTo(sw.x2, sw.y2);
+      ctx.lineTo(sw.gateX, sw.gateY);
       ctx.stroke();
       ctx.setLineDash([]);
-
-      ctx.fillStyle = sw.activated ? "#2f9e44" : "#ffd43b";
-      ctx.strokeStyle = "#1e2433";
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.arc(0, 0, 15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = "#1e2433";
-      ctx.font = "900 11px 'Trebuchet MS', sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(sw.activated ? "✓" : "⚡", 0, 1);
       ctx.restore();
 
-      // 2. Linked road barrier / gate ahead
+      drawSwitchPad(sw.x, sw.y, "1", sw.step1, sw.phase);
+      drawSwitchPad(sw.x2, sw.y2, "2", sw.activated, sw.phase + 1);
+
+      // Linked road barrier / gate ahead
       const gateW = LANE_W - 14;
       const slideOffset = sw.openProgress * (gateW * 0.9);
       ctx.save();
