@@ -246,14 +246,35 @@
     fireTargets = [];
     particles = [];
     popups = [];
-    trafficSpawnTimer = 0.65;
-    pickupSpawnTimer = 1.2;
-    fireSpawnTimer = 2.2;
+    trafficSpawnTimer = 2.4; // minimal obstacles at start of Level 1
+    pickupSpawnTimer = 1.8;
+    fireSpawnTimer = 5.5;
 
     player.x = ROAD_X + LANE_W * 1.5;
     player.y = H - 120;
     player.vx = 0;
     player.tilt = 0;
+
+    // Level 1 guided starter fires: straight ahead first, then gentle lane shift
+    fireTargets.push({
+      kind: "vehicle",
+      x: laneCenter(1),
+      y: 230,
+      r: 36,
+      phase: 0,
+      hp: 100,
+      extinguished: false,
+      isStarter: true,
+    });
+    fireTargets.push({
+      kind: "zone",
+      x: laneCenter(2),
+      y: -140,
+      r: 36,
+      phase: 1.5,
+      hp: 100,
+      extinguished: false,
+    });
 
     updateHUD();
   }
@@ -600,12 +621,16 @@
       awardScore(100, player.x, player.y - 68, "CLEAN! +100", "#51cf66");
     }
 
-    // Spawn traffic
+    // Spawn traffic (minimal obstacles during Level 1 starter segment)
     trafficSpawnTimer -= dt;
     if (trafficSpawnTimer <= 0) {
       spawnTraffic();
-      const difficultyFactor = Math.min(0.65, distance / 1800);
-      trafficSpawnTimer = 1.05 - difficultyFactor + Math.random() * 0.45;
+      if (distance < 180) {
+        trafficSpawnTimer = 2.2 + Math.random() * 0.8;
+      } else {
+        const difficultyFactor = Math.min(0.65, distance / 1800);
+        trafficSpawnTimer = 1.05 - difficultyFactor + Math.random() * 0.45;
+      }
     }
 
     // Spawn pickups
@@ -1134,6 +1159,32 @@
     ctx.restore();
   }
 
+  function drawStarterGuide() {
+    if (state !== "playing") return;
+    const starter = fireTargets.find((f) => f.isStarter && !f.extinguished);
+    if (!starter) return;
+
+    // Animated chevron guide path from truck straight to first emergency
+    ctx.save();
+    const steps = 4;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / (steps + 1);
+      const gx = player.x + (starter.x - player.x) * t;
+      const gy = (player.y - player.h / 2) + (starter.y - (player.y - player.h / 2)) * t;
+      const alpha = 0.35 + 0.45 * Math.sin(time * 8 - i * 1.2);
+      ctx.strokeStyle = `rgba(255, 212, 59, ${Math.max(0.15, alpha)})`;
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(gx - 10, gy + 6);
+      ctx.lineTo(gx, gy - 5);
+      ctx.lineTo(gx + 10, gy + 6);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   function drawFireTargets() {
     for (const f of fireTargets) {
       ctx.save();
@@ -1558,6 +1609,7 @@
     }
 
     drawEnvironment();
+    drawStarterGuide();
     drawFireTargets();
     drawPickups();
     drawTraffic();
