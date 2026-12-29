@@ -72,6 +72,8 @@
 
   // Game state
   let state = "title"; // "title" | "playing" | "paused" | "gameover"
+  let firesExtinguished = 0;
+  let firesGoal = 5;
   let score = 0;
   let distance = 0;
   let lives = 3;
@@ -243,6 +245,8 @@
   }
 
   function resetGame() {
+    firesExtinguished = 0;
+    firesGoal = 5;
     score = 0;
     distance = 0;
     lives = MAX_LIVES;
@@ -695,6 +699,7 @@
         }
         if (f.hp <= 0) {
           f.extinguished = true;
+          firesExtinguished += 1;
           const speedBonus = f.y < H * 0.55 ? 100 : 0;
           const efficiencyBonus = boostEnergy > 40 ? 50 : 0;
           const totalPts = 250 + speedBonus + efficiencyBonus;
@@ -703,6 +708,12 @@
           addParticles(f.x, f.y, 22, ["#339af0", "#74c0fc", "#e7f5ff", "#ffffff"], 180);
           const tag = speedBonus ? `FAST OUT! +${totalPts}` : efficiencyBonus ? `EFFICIENT! +${totalPts}` : `OUT! +${totalPts}`;
           awardScore(totalPts, f.x, f.y - 36, tag, "#29b6f6");
+
+          if (firesExtinguished >= firesGoal) {
+            awardScore(500, W / 2, H / 2 - 40, "ROUTE CLEAR! +500", "#51cf66");
+            firesExtinguished = 0;
+            firesGoal += 2;
+          }
         }
       }
     }
@@ -1641,6 +1652,67 @@
     ctx.restore();
   }
 
+  function drawTargetMarkersAndProgress() {
+    if (state !== "playing") return;
+
+    // 1. Off-screen upcoming target markers along the top edge of the road
+    for (const f of fireTargets) {
+      if (f.extinguished || f.y >= 16) continue;
+      ctx.save();
+      const mx = Math.max(ROAD_X + 34, Math.min(ROAD_X + ROAD_W - 34, f.x));
+      const my = 66 + Math.sin(time * 9 + f.phase) * 3;
+      ctx.fillStyle = "#ff3b30";
+      ctx.strokeStyle = "#1e2433";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(mx - 12, my - 10);
+      ctx.lineTo(mx + 12, my - 10);
+      ctx.lineTo(mx, my + 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = "900 10px sans-serif";
+      ctx.fillStyle = "#ffffff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("🔥", mx, my - 4);
+      ctx.restore();
+    }
+
+    // 2. Compact mission progress badge in top-left corner of canvas
+    ctx.save();
+    const px = 16;
+    const py = 16;
+    const pw = 148;
+    const ph = 42;
+    ctx.fillStyle = "rgba(255, 253, 245, 0.94)";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 3;
+    roundRect(px, py, pw, ph, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#1e2433";
+    ctx.font = "900 12px 'Trebuchet MS', sans-serif";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`🔥 FIRES: ${firesExtinguished} / ${firesGoal}`, px + 12, py + 15);
+
+    const barW = pw - 24;
+    ctx.fillStyle = "#dee2e6";
+    roundRect(px + 12, py + 26, barW, 9, 4.5);
+    ctx.fill();
+
+    const pct = Math.max(0, Math.min(1, firesExtinguished / firesGoal));
+    ctx.fillStyle = "#ff6b6b";
+    if (pct > 0) {
+      roundRect(px + 12, py + 26, Math.max(8, barW * pct), 9, 4.5);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function drawPopups() {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
@@ -1675,6 +1747,7 @@
     drawWaterStream();
     drawClouds();
     drawPopups();
+    drawTargetMarkersAndProgress();
     drawTutorialPrompt();
 
     // Brief red flash feedback on obstacle collision
