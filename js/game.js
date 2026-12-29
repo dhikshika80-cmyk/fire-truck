@@ -103,6 +103,12 @@
   let time = 0;
   let lastFrame = performance.now();
 
+  // Water cannon targeting state
+  const WATER_RANGE = 230;
+  const WATER_CONE_X = 140;
+  let activeWaterTarget = null;
+  let isSprayingWater = false;
+
   // Player truck
   const player = {
     x: ROAD_X + LANE_W * 1.5,
@@ -357,6 +363,25 @@
     });
   }
 
+  function findWaterTarget() {
+    let best = null;
+    let bestDist = Infinity;
+    for (const f of fireTargets) {
+      if (f.extinguished) continue;
+      const dx = f.x - player.x;
+      const dy = f.y - player.y;
+      const dist = Math.hypot(dx, dy);
+      // Only lock on if target is ahead of the truck (forward direction) and within range
+      if (dy < 15 && Math.abs(dx) <= WATER_CONE_X && dist <= WATER_RANGE) {
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = f;
+        }
+      }
+    }
+    return best;
+  }
+
   function addParticles(x, y, count, colors, spread = 120) {
     for (let i = 0; i < count; i++) {
       const angle = Math.random() * Math.PI * 2;
@@ -567,7 +592,10 @@
       fireSpawnTimer = 3.2 + Math.random() * 2.0;
     }
 
-    // Update fire targets
+    // Update fire targets & Space-key water deployment
+    activeWaterTarget = findWaterTarget();
+    isSprayingWater = keys.boost && boostEnergy > 2;
+
     for (let i = fireTargets.length - 1; i >= 0; i--) {
       const f = fireTargets[i];
       f.y += speed * dt;
@@ -578,14 +606,23 @@
         continue;
       }
 
-      // Spray water & extinguish when the fire truck passes close
-      if (!f.extinguished && Math.hypot(player.x - f.x, player.y - f.y) < 76) {
-        f.extinguished = true;
-        score += 250;
-        boostEnergy = Math.min(100, boostEnergy + 20);
-        sfx.playStar();
-        addParticles(f.x, f.y, 20, ["#339af0", "#74c0fc", "#e7f5ff", "#ffffff"], 170);
-        addPopup(f.x, f.y - 36, "OUT! +250", "#29b6f6");
+      if (f.extinguished) continue;
+      if (typeof f.hp !== "number") f.hp = 100;
+
+      // Water stream extinguishes the locked-on target in range & direction
+      if (isSprayingWater && activeWaterTarget === f) {
+        f.hp -= 220 * dt;
+        if (Math.random() < 0.7) {
+          addParticles(f.x, f.y, 2, ["#339af0", "#74c0fc", "#ffffff"], 95);
+        }
+        if (f.hp <= 0) {
+          f.extinguished = true;
+          score += 250;
+          boostEnergy = Math.min(100, boostEnergy + 20);
+          sfx.playStar();
+          addParticles(f.x, f.y, 22, ["#339af0", "#74c0fc", "#e7f5ff", "#ffffff"], 180);
+          addPopup(f.x, f.y - 36, "OUT! +250", "#29b6f6");
+        }
       }
     }
 
@@ -1350,6 +1387,59 @@
     ctx.restore();
   }
 
+  function drawWaterStream() {
+    // Subtle lock-on indicator when a fire target is in valid range & direction
+    if (activeWaterTarget && !activeWaterTarget.extinguished && state === "playing") {
+      ctx.save();
+      ctx.strokeStyle = "rgba(51, 154, 240, 0.9)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.arc(activeWaterTarget.x, activeWaterTarget.y, activeWaterTarget.r + 12, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    if (!isSprayingWater || state !== "playing") return;
+
+    const startX = player.x;
+    const startY = player.y - player.h / 2 + 4;
+    const endX = activeWaterTarget ? activeWaterTarget.x : player.x + Math.sin(time * 24) * 8;
+    const endY = activeWaterTarget ? activeWaterTarget.y : Math.max(0, startY - WATER_RANGE * 0.65);
+
+    const midX = (startX + endX) / 2 + Math.sin(time * 30) * 6;
+    const midY = (startY + endY) / 2;
+
+    ctx.save();
+    ctx.lineCap = "round";
+
+    // Outer blue water jet
+    ctx.strokeStyle = "rgba(41, 182, 246, 0.85)";
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(midX, midY, endX, endY);
+    ctx.stroke();
+
+    // Inner bright foam core
+    ctx.strokeStyle = "rgba(231, 245, 255, 0.95)";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(midX, midY, endX, endY);
+    ctx.stroke();
+
+    // Animated splash cap at stream endpoint
+    const splashR = 10 + Math.sin(time * 36) * 4;
+    ctx.fillStyle = "rgba(116, 192, 252, 0.7)";
+    ctx.beginPath();
+    ctx.arc(endX, endY, splashR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function drawParticles() {
     for (const pt of particles) {
       const alpha = Math.max(0, pt.life / pt.maxLife);
@@ -1392,6 +1482,7 @@
     drawTraffic();
     drawParticles();
     drawFireTruck();
+    drawWaterStream();
     drawClouds();
     drawPopups();
 
