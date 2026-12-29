@@ -1106,7 +1106,7 @@
       ctx.translate(f.x, f.y);
 
       if (f.extinguished) {
-        // Scorch mark & gentle steam puddle after extinguishing
+        // Scorch mark & gentle water puddle after extinguishing
         ctx.fillStyle = "rgba(52, 58, 64, 0.35)";
         ctx.beginPath();
         ctx.ellipse(0, 0, 30, 20, 0, 0, Math.PI * 2);
@@ -1115,14 +1115,43 @@
         ctx.beginPath();
         ctx.ellipse(4, 2, 18, 12, 0, 0, Math.PI * 2);
         ctx.fill();
+
+        // Rising cartoon smoke effect
+        for (let s = 0; s < 3; s++) {
+          const prog = ((f.phase * 0.18 + s * 0.33) % 1);
+          const sx = Math.sin(f.phase * 0.6 + s * 2.1) * 10;
+          const sy = -prog * 36;
+          const sr = 8 + prog * 12;
+          ctx.fillStyle = `rgba(222, 226, 230, ${(1 - prog) * 0.7})`;
+          ctx.beginPath();
+          ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Completed indicator badge
+        ctx.fillStyle = "#2f9e44";
+        ctx.strokeStyle = "#1e2433";
+        ctx.lineWidth = 2.5;
+        roundRect(-30, -54, 60, 20, 10);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "900 10px 'Trebuchet MS', sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText("✓ OUT!", 0, -44);
+
         ctx.restore();
         continue;
       }
 
-      const pulse = 1 + Math.sin(f.phase * 0.7) * 0.12;
+      const hpVal = typeof f.hp === "number" ? f.hp : 100;
+      const intensity = Math.max(0.22, Math.min(1, hpVal / 100));
+      const pulse = 1 + Math.sin(f.phase * 0.7) * 0.12 * intensity;
 
       // Clear pulsing target zone indicator on asphalt
-      ctx.strokeStyle = "rgba(255, 59, 48, 0.85)";
+      ctx.strokeStyle = `rgba(255, 59, 48, ${0.45 + 0.4 * intensity})`;
       ctx.lineWidth = 4;
       ctx.setLineDash([8, 6]);
       ctx.beginPath();
@@ -1130,7 +1159,7 @@
       ctx.stroke();
       ctx.setLineDash([]);
 
-      ctx.fillStyle = "rgba(255, 146, 43, 0.22)";
+      ctx.fillStyle = `rgba(255, 146, 43, ${0.12 + 0.16 * intensity})`;
       ctx.beginPath();
       ctx.arc(0, 0, f.r * pulse, 0, Math.PI * 2);
       ctx.fill();
@@ -1154,7 +1183,12 @@
         ctx.fill();
       }
 
-      // Animated multi-layer flame sprite
+      // Animated multi-layer flame sprite scaled by fire intensity
+      ctx.save();
+      ctx.translate(0, 8);
+      ctx.scale(intensity, intensity);
+      ctx.translate(0, -8);
+
       const flicker = Math.sin(f.phase * 1.4) * 5;
       const sway = Math.cos(f.phase) * 4;
 
@@ -1177,6 +1211,19 @@
       ctx.arc(0, 9, 10, 0, Math.PI);
       ctx.closePath();
       ctx.fill();
+      ctx.restore();
+
+      // Extinguishing progress bar (shown as soon as water hits the target)
+      if (hpVal < 100) {
+        const bw = 54;
+        const bh = 8;
+        ctx.fillStyle = "#1e2433";
+        roundRect(-bw / 2, 26, bw, bh, 4);
+        ctx.fill();
+        ctx.fillStyle = "#4fc3f7";
+        roundRect(-bw / 2 + 1.5, 27.5, Math.max(2, (bw - 3) * (hpVal / 100)), bh - 3, 3);
+        ctx.fill();
+      }
 
       // Floating overhead visual indicator badge
       const badgeY = -48 + Math.sin(f.phase * 0.8) * 3;
