@@ -39,7 +39,13 @@
   // Overlays
   const titleOverlay = document.getElementById("titleOverlay");
   const pauseOverlay = document.getElementById("pauseOverlay");
+  const levelCompleteOverlay = document.getElementById("levelCompleteOverlay");
   const gameOverOverlay = document.getElementById("gameOverOverlay");
+  const gameOverReason = document.getElementById("gameOverReason");
+  const completeLevelNum = document.getElementById("completeLevelNum");
+  const completeScore = document.getElementById("completeScore");
+  const completeTime = document.getElementById("completeTime");
+  const completeFires = document.getElementById("completeFires");
   const titleBestScore = document.getElementById("titleBestScore");
   const finalScore = document.getElementById("finalScore");
   const finalFires = document.getElementById("finalFires");
@@ -50,6 +56,7 @@
 
   const btnStart = document.getElementById("btnStart");
   const btnResume = document.getElementById("btnResume");
+  const btnContinue = document.getElementById("btnContinue");
   const btnRestart = document.getElementById("btnRestart");
   const btnRestartFromPause = document.getElementById("btnRestartFromPause");
 
@@ -75,6 +82,7 @@
 
   // Game state
   let state = "title"; // "title" | "playing" | "paused" | "gameover"
+  let currentLevel = 1;
   let firesExtinguished = 0;
   let firesGoal = 5;
   let missionTimeLeft = 60;
@@ -252,6 +260,7 @@
   }
 
   function resetGame() {
+    currentLevel = 1;
     firesExtinguished = 0;
     firesGoal = 5;
     missionTimeLeft = 60;
@@ -314,6 +323,7 @@
     state = "playing";
     titleOverlay.classList.add("hidden");
     pauseOverlay.classList.add("hidden");
+    if (levelCompleteOverlay) levelCompleteOverlay.classList.add("hidden");
     gameOverOverlay.classList.add("hidden");
     btnPause.disabled = false;
     btnPause.textContent = "⏸";
@@ -332,10 +342,35 @@
     }
   }
 
-  function endGame() {
+  function completeLevel() {
+    state = "levelcomplete";
+    btnPause.disabled = true;
+    sfx.playStart();
+    if (completeLevelNum) completeLevelNum.textContent = String(currentLevel);
+    if (completeScore) completeScore.textContent = String(Math.floor(score));
+    if (completeTime) completeTime.textContent = `${Math.ceil(missionTimeLeft)}s`;
+    if (completeFires) completeFires.textContent = String(totalFiresExtinguished);
+    if (levelCompleteOverlay) levelCompleteOverlay.classList.remove("hidden");
+  }
+
+  function continueNextLevel() {
+    currentLevel += 1;
+    firesExtinguished = 0;
+    firesGoal += 2;
+    missionTimeLeft = Math.min(99, missionTimeLeft + 35);
+    boostEnergy = 100;
+    state = "playing";
+    btnPause.disabled = false;
+    if (levelCompleteOverlay) levelCompleteOverlay.classList.add("hidden");
+    lastFrame = performance.now();
+    updateHUD();
+  }
+
+  function endGame(reason = "The truck needs a quick tune-up.") {
     state = "gameover";
     btnPause.disabled = true;
     sfx.playGameOver();
+    if (gameOverReason) gameOverReason.textContent = reason;
 
     const finalScoreInt = Math.floor(score);
     if (finalScoreInt > bestScore) {
@@ -531,11 +566,18 @@
     // Difficulty ramp
     targetBaseSpeed = Math.min(540, 260 + distance * 0.14);
 
-    // Mission countdown timer
+    // Mission countdown timer (lose if time expires)
     missionTimeLeft = Math.max(0, missionTimeLeft - dt);
     if (missionTimeLeft <= 0) {
       updateHUD();
-      endGame();
+      endGame("Time expired before all fires were extinguished!");
+      return;
+    }
+
+    // Lose if water tank is empty and no water pickups are available (mission impossible)
+    if (boostEnergy <= 0.5 && !pickups.some((p) => p.kind === "water") && firesExtinguished < firesGoal) {
+      updateHUD();
+      endGame("Out of water with no refills nearby — mission impossible!");
       return;
     }
 
@@ -738,10 +780,10 @@
             const timeBonus = Math.floor(missionTimeLeft) * 10;
             const noCrashBonus = collisionsCount === 0 ? 200 : 0;
             const missionBonus = 500 + timeBonus + noCrashBonus;
-            awardScore(missionBonus, W / 2, H / 2 - 40, `MISSION CLEAR! +${missionBonus}`, "#51cf66");
-            missionTimeLeft = Math.min(99, missionTimeLeft + 35);
-            firesExtinguished = 0;
-            firesGoal += 2;
+            awardScore(missionBonus, W / 2, H / 2 - 40, `LEVEL ${currentLevel} CLEAR! +${missionBonus}`, "#51cf66");
+            updateHUD();
+            completeLevel();
+            return;
           }
         }
       }
@@ -773,7 +815,7 @@
 
         if (lives <= 0) {
           updateHUD();
-          endGame();
+          endGame("The fire truck took too much damage!");
           return;
         }
       }
@@ -1855,6 +1897,7 @@
   window.addEventListener("keyup", (e) => setKey(e, false));
 
   btnStart.addEventListener("click", startGame);
+  if (btnContinue) btnContinue.addEventListener("click", continueNextLevel);
   btnRestart.addEventListener("click", startGame);
   btnRestartFromPause.addEventListener("click", startGame);
   btnResume.addEventListener("click", togglePause);

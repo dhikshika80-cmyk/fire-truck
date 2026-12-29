@@ -88,11 +88,36 @@
         </div>
       </section>
 
+      <!-- Level Complete Overlay -->
+      <section class="overlay hidden" id="levelCompleteOverlay">
+        <div class="cartoon-card">
+          <h2 class="overlay-heading" style="color: #2f9e44;">LEVEL <span id="completeLevelNum">1</span> COMPLETE!</h2>
+          <p class="game-subtitle">All fires extinguished in time, Chief!</p>
+
+          <div class="summary-grid">
+            <div class="summary-box">
+              <span class="summary-label">SCORE</span>
+              <span class="summary-value" id="completeScore">0</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">TIME LEFT</span>
+              <span class="summary-value" id="completeTime">0s</span>
+            </div>
+            <div class="summary-box">
+              <span class="summary-label">FIRES OUT</span>
+              <span class="summary-value" id="completeFires">0</span>
+            </div>
+          </div>
+
+          <button class="cta-btn" id="btnContinue" type="button">CONTINUE</button>
+        </div>
+      </section>
+
       <!-- Game Over Overlay -->
       <section class="overlay hidden" id="gameOverOverlay">
         <div class="cartoon-card">
-          <h2 class="overlay-heading gameover-heading">CRASH!</h2>
-          <p class="game-subtitle">The truck needs a quick tune-up.</p>
+          <h2 class="overlay-heading gameover-heading">MISSION FAILED!</h2>
+          <p class="game-subtitle" id="gameOverReason">The truck needs a quick tune-up.</p>
 
           <div class="summary-grid">
             <div class="summary-box">
