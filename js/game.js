@@ -371,7 +371,7 @@
   function completeLevel() {
     state = "levelcomplete";
     btnPause.disabled = true;
-    sfx.playStart();
+    sfx.playMissionComplete();
     if (completeLevelNum) completeLevelNum.textContent = String(currentLevel);
     if (completeScore) completeScore.textContent = String(Math.floor(score));
     if (completeTime) completeTime.textContent = `${Math.ceil(missionTimeLeft)}s`;
@@ -624,6 +624,7 @@
     }
 
     if (state !== "playing") {
+      sfx.updateEngine(0, false);
       // Idle exhaust on title screen
       if (state === "title" && Math.random() < 0.18) {
         particles.push({
@@ -709,6 +710,7 @@
       }
     }
     speed = Math.max(PHYSICS.minSpeed, Math.min(currentMaxSpeed, speed));
+    sfx.updateEngine(speed / PHYSICS.maxBoostSpeed, true);
 
     // Subtle vertical response for gas/brake, clamped to playable road screen bounds
     const targetY = H - 120 + (keys.down ? 28 : 0) - (keys.up || isBoosting ? 34 : 0);
@@ -839,7 +841,7 @@
       // Step 1 trigger zone
       if (!sw.step1 && Math.hypot(player.x - sw.x, player.y - sw.y) < 52) {
         sw.step1 = true;
-        sfx.playPickup();
+        sfx.playSwitch();
         addParticles(sw.x, sw.y, 12, ["#ffd43b", "#51cf66", "#ffffff"], 120);
         awardScore(50, sw.x, sw.y - 26, "SWITCH 1 ✓", "#ffd43b");
       }

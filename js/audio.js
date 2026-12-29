@@ -7,6 +7,8 @@
     constructor() {
       this.ctx = null;
       this.muted = false;
+      this.engineOsc = null;
+      this.engineGain = null;
     }
 
     unlock() {
@@ -23,7 +25,32 @@
 
     toggleMute() {
       this.muted = !this.muted;
+      if (this.muted && this.engineGain && this.ctx) {
+        this.engineGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+      }
       return this.muted;
+    }
+
+    updateEngine(speedRatio, active) {
+      if (!this.ctx) return;
+      if (!this.engineOsc) {
+        this.engineOsc = this.ctx.createOscillator();
+        this.engineGain = this.ctx.createGain();
+        this.engineOsc.type = "triangle";
+        this.engineOsc.frequency.value = 58;
+        this.engineGain.gain.value = 0.0001;
+        this.engineOsc.connect(this.engineGain);
+        this.engineGain.connect(this.ctx.destination);
+        this.engineOsc.start();
+      }
+      const now = this.ctx.currentTime;
+      if (this.muted || !active) {
+        this.engineGain.gain.setTargetAtTime(0.0001, now, 0.06);
+        return;
+      }
+      const targetFreq = 54 + Math.max(0, Math.min(1, speedRatio)) * 58;
+      this.engineOsc.frequency.setTargetAtTime(targetFreq, now, 0.08);
+      this.engineGain.gain.setTargetAtTime(0.025, now, 0.08);
     }
 
     tone({ freq = 440, endFreq = null, duration = 0.12, type = "sine", gain = 0.08 }) {
@@ -75,6 +102,17 @@
       this.tone({ freq: 440, endFreq: 554, duration: 0.1, type: "triangle", gain: 0.09 });
       setTimeout(() => this.tone({ freq: 554, endFreq: 659, duration: 0.1, type: "triangle", gain: 0.09 }), 80);
       setTimeout(() => this.tone({ freq: 659, endFreq: 880, duration: 0.18, type: "triangle", gain: 0.1 }), 160);
+    }
+
+    playSwitch() {
+      this.tone({ freq: 587, endFreq: 880, duration: 0.1, type: "sine", gain: 0.09 });
+    }
+
+    playMissionComplete() {
+      this.tone({ freq: 523, endFreq: 523, duration: 0.1, type: "triangle", gain: 0.1 });
+      setTimeout(() => this.tone({ freq: 659, endFreq: 659, duration: 0.1, type: "triangle", gain: 0.1 }), 90);
+      setTimeout(() => this.tone({ freq: 784, endFreq: 784, duration: 0.1, type: "triangle", gain: 0.1 }), 180);
+      setTimeout(() => this.tone({ freq: 1046, endFreq: 1046, duration: 0.24, type: "triangle", gain: 0.12 }), 270);
     }
 
     playGameOver() {
