@@ -101,6 +101,8 @@
   let shakeMagnitude = 0;
   let hitFlashTimer = 0;
   let curbCooldown = 0;
+  let cleanStreakTimer = 0;
+  let scorePopTimer = 0;
   let time = 0;
   let lastFrame = performance.now();
 
@@ -401,6 +403,16 @@
     }
   }
 
+  function awardScore(amount, x, y, label, color = "#ffd43b") {
+    score += amount;
+    scorePopTimer = 0.25;
+    if (hudScore && hudScore.parentElement) {
+      hudScore.parentElement.style.transform = "scale(1.12)";
+      hudScore.parentElement.style.transition = "transform 0.12s ease";
+    }
+    if (label) addPopup(x, y, label, color);
+  }
+
   function addPopup(x, y, text, color = "#ffd43b") {
     popups.push({
       x,
@@ -574,6 +586,19 @@
     // Timers
     if (invulnTimer > 0) invulnTimer -= dt;
     if (shakeTimer > 0) shakeTimer -= dt;
+    if (scorePopTimer > 0) {
+      scorePopTimer -= dt;
+      if (scorePopTimer <= 0 && hudScore && hudScore.parentElement) {
+        hudScore.parentElement.style.transform = "scale(1)";
+      }
+    }
+
+    // Avoiding collisions bonus (every 5 seconds of clean driving)
+    cleanStreakTimer += dt;
+    if (cleanStreakTimer >= 5.0) {
+      cleanStreakTimer = 0;
+      awardScore(100, player.x, player.y - 68, "CLEAN! +100", "#51cf66");
+    }
 
     // Spawn traffic
     trafficSpawnTimer -= dt;
@@ -622,11 +647,14 @@
         }
         if (f.hp <= 0) {
           f.extinguished = true;
-          score += 250;
+          const speedBonus = f.y < H * 0.55 ? 100 : 0;
+          const efficiencyBonus = boostEnergy > 40 ? 50 : 0;
+          const totalPts = 250 + speedBonus + efficiencyBonus;
           boostEnergy = Math.min(100, boostEnergy + 20);
           sfx.playStar();
           addParticles(f.x, f.y, 22, ["#339af0", "#74c0fc", "#e7f5ff", "#ffffff"], 180);
-          addPopup(f.x, f.y - 36, "OUT! +250", "#29b6f6");
+          const tag = speedBonus ? `FAST OUT! +${totalPts}` : efficiencyBonus ? `EFFICIENT! +${totalPts}` : `OUT! +${totalPts}`;
+          awardScore(totalPts, f.x, f.y - 36, tag, "#29b6f6");
         }
       }
     }
@@ -644,6 +672,7 @@
       if (invulnTimer <= 0 && rectsOverlap(player, v, 8)) {
         traffic.splice(i, 1);
         lives -= 1;
+        cleanStreakTimer = 0;
         invulnTimer = 1.35;
         hitFlashTimer = 0.22;
         shakeTimer = 0.3;
