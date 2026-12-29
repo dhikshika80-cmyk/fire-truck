@@ -42,6 +42,9 @@
   const gameOverOverlay = document.getElementById("gameOverOverlay");
   const titleBestScore = document.getElementById("titleBestScore");
   const finalScore = document.getElementById("finalScore");
+  const finalFires = document.getElementById("finalFires");
+  const finalCollisions = document.getElementById("finalCollisions");
+  const finalWater = document.getElementById("finalWater");
   const finalDistance = document.getElementById("finalDistance");
   const finalBest = document.getElementById("finalBest");
 
@@ -74,6 +77,10 @@
   let state = "title"; // "title" | "playing" | "paused" | "gameover"
   let firesExtinguished = 0;
   let firesGoal = 5;
+  let missionTimeLeft = 60;
+  let totalFiresExtinguished = 0;
+  let collisionsCount = 0;
+  let waterConsumed = 0;
   let score = 0;
   let distance = 0;
   let lives = 3;
@@ -247,6 +254,10 @@
   function resetGame() {
     firesExtinguished = 0;
     firesGoal = 5;
+    missionTimeLeft = 60;
+    totalFiresExtinguished = 0;
+    collisionsCount = 0;
+    waterConsumed = 0;
     score = 0;
     distance = 0;
     lives = MAX_LIVES;
@@ -334,6 +345,9 @@
     }
 
     finalScore.textContent = String(finalScoreInt);
+    if (finalFires) finalFires.textContent = String(totalFiresExtinguished);
+    if (finalCollisions) finalCollisions.textContent = String(collisionsCount);
+    if (finalWater) finalWater.textContent = `${Math.round(waterConsumed)}%`;
     finalDistance.textContent = `${Math.floor(distance)} m`;
     finalBest.textContent = String(bestScore);
     gameOverOverlay.classList.remove("hidden");
@@ -517,6 +531,14 @@
     // Difficulty ramp
     targetBaseSpeed = Math.min(540, 260 + distance * 0.14);
 
+    // Mission countdown timer
+    missionTimeLeft = Math.max(0, missionTimeLeft - dt);
+    if (missionTimeLeft <= 0) {
+      updateHUD();
+      endGame();
+      return;
+    }
+
     // Water tank system: limited capacity consumed on each deployment
     if (keys.boost && boostEnergy > 0.5) {
       if (!isBoosting && boostSirenCooldown <= 0) {
@@ -524,7 +546,9 @@
         boostSirenCooldown = 0.65;
       }
       isBoosting = true;
-      boostEnergy = Math.max(0, boostEnergy - 24 * dt);
+      const used = Math.min(boostEnergy, 24 * dt);
+      boostEnergy = Math.max(0, boostEnergy - used);
+      waterConsumed += used;
     } else {
       isBoosting = false;
       if (keys.boost && boostEnergy <= 0.5 && boostSirenCooldown <= 0) {
@@ -700,6 +724,7 @@
         if (f.hp <= 0) {
           f.extinguished = true;
           firesExtinguished += 1;
+          totalFiresExtinguished += 1;
           const speedBonus = f.y < H * 0.55 ? 100 : 0;
           const efficiencyBonus = boostEnergy > 40 ? 50 : 0;
           const totalPts = 250 + speedBonus + efficiencyBonus;
@@ -710,7 +735,11 @@
           awardScore(totalPts, f.x, f.y - 36, tag, "#29b6f6");
 
           if (firesExtinguished >= firesGoal) {
-            awardScore(500, W / 2, H / 2 - 40, "ROUTE CLEAR! +500", "#51cf66");
+            const timeBonus = Math.floor(missionTimeLeft) * 10;
+            const noCrashBonus = collisionsCount === 0 ? 200 : 0;
+            const missionBonus = 500 + timeBonus + noCrashBonus;
+            awardScore(missionBonus, W / 2, H / 2 - 40, `MISSION CLEAR! +${missionBonus}`, "#51cf66");
+            missionTimeLeft = Math.min(99, missionTimeLeft + 35);
             firesExtinguished = 0;
             firesGoal += 2;
           }
@@ -731,6 +760,7 @@
       if (invulnTimer <= 0 && rectsOverlap(player, v, 8)) {
         traffic.splice(i, 1);
         lives -= 1;
+        collisionsCount += 1;
         cleanStreakTimer = 0;
         invulnTimer = 1.35;
         hitFlashTimer = 0.22;
@@ -1710,6 +1740,25 @@
       roundRect(px + 12, py + 26, Math.max(8, barW * pct), 9, 4.5);
       ctx.fill();
     }
+
+    // 3. Countdown timer badge in top-right corner of canvas
+    const tw = 112;
+    const th = 42;
+    const tx = W - tw - 16;
+    const ty = 16;
+    const lowTime = missionTimeLeft <= 10;
+    ctx.fillStyle = lowTime && Math.floor(time * 6) % 2 === 0 ? "#ffe3e3" : "rgba(255, 253, 245, 0.94)";
+    ctx.strokeStyle = lowTime ? "#ff3b30" : "#1e2433";
+    ctx.lineWidth = 3;
+    roundRect(tx, ty, tw, th, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = lowTime ? "#c92a2a" : "#1e2433";
+    ctx.font = "900 17px 'Trebuchet MS', sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`⏱ ${Math.ceil(missionTimeLeft)}s`, tx + tw / 2, ty + th / 2 + 1);
     ctx.restore();
   }
 
