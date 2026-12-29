@@ -116,6 +116,7 @@
   // Entities
   let traffic = [];
   let pickups = [];
+  let fireTargets = [];
   let particles = [];
   let popups = [];
   let props = [];
@@ -123,6 +124,7 @@
 
   let trafficSpawnTimer = 0.7;
   let pickupSpawnTimer = 1.4;
+  let fireSpawnTimer = 2.6;
 
   // Palette for cartoon city
   const BUILDING_COLORS = ["#ff8787", "#ffd43b", "#74c0fc", "#ffa94d", "#b197fc", "#63e6be", "#ff9ec4"];
@@ -231,10 +233,12 @@
     shakeTimer = 0;
     traffic = [];
     pickups = [];
+    fireTargets = [];
     particles = [];
     popups = [];
     trafficSpawnTimer = 0.65;
     pickupSpawnTimer = 1.2;
+    fireSpawnTimer = 2.2;
 
     player.x = ROAD_X + LANE_W * 1.5;
     player.y = H - 120;
@@ -336,6 +340,20 @@
       y: -50,
       r: 20,
       bob: Math.random() * Math.PI * 2,
+    });
+  }
+
+  function spawnFireTarget() {
+    const lane = Math.floor(Math.random() * LANE_COUNT);
+    const x = laneCenter(lane);
+    const kind = Math.random() < 0.55 ? "vehicle" : "zone";
+    fireTargets.push({
+      kind,
+      x,
+      y: -90,
+      r: 34,
+      phase: Math.random() * Math.PI * 2,
+      extinguished: false,
     });
   }
 
@@ -540,6 +558,35 @@
     if (pickupSpawnTimer <= 0) {
       spawnPickup();
       pickupSpawnTimer = 1.6 + Math.random() * 1.1;
+    }
+
+    // Spawn fire targets (burning vehicles & fire zones)
+    fireSpawnTimer -= dt;
+    if (fireSpawnTimer <= 0) {
+      spawnFireTarget();
+      fireSpawnTimer = 3.2 + Math.random() * 2.0;
+    }
+
+    // Update fire targets
+    for (let i = fireTargets.length - 1; i >= 0; i--) {
+      const f = fireTargets[i];
+      f.y += speed * dt;
+      f.phase += dt * 8;
+
+      if (f.y > H + 110) {
+        fireTargets.splice(i, 1);
+        continue;
+      }
+
+      // Spray water & extinguish when the fire truck passes close
+      if (!f.extinguished && Math.hypot(player.x - f.x, player.y - f.y) < 76) {
+        f.extinguished = true;
+        score += 250;
+        boostEnergy = Math.min(100, boostEnergy + 20);
+        sfx.playStar();
+        addParticles(f.x, f.y, 20, ["#339af0", "#74c0fc", "#e7f5ff", "#ffffff"], 170);
+        addPopup(f.x, f.y - 36, "OUT! +250", "#29b6f6");
+      }
     }
 
     // Update traffic
@@ -1016,6 +1063,112 @@
     ctx.restore();
   }
 
+  function drawFireTargets() {
+    for (const f of fireTargets) {
+      ctx.save();
+      ctx.translate(f.x, f.y);
+
+      if (f.extinguished) {
+        // Scorch mark & gentle steam puddle after extinguishing
+        ctx.fillStyle = "rgba(52, 58, 64, 0.35)";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 30, 20, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "rgba(116, 192, 252, 0.45)";
+        ctx.beginPath();
+        ctx.ellipse(4, 2, 18, 12, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
+
+      const pulse = 1 + Math.sin(f.phase * 0.7) * 0.12;
+
+      // Clear pulsing target zone indicator on asphalt
+      ctx.strokeStyle = "rgba(255, 59, 48, 0.85)";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([8, 6]);
+      ctx.beginPath();
+      ctx.arc(0, 0, f.r * pulse, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "rgba(255, 146, 43, 0.22)";
+      ctx.beginPath();
+      ctx.arc(0, 0, f.r * pulse, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (f.kind === "vehicle") {
+        // Burning car silhouette underneath flames
+        ctx.fillStyle = "#495057";
+        ctx.strokeStyle = "#1e2433";
+        ctx.lineWidth = 3;
+        roundRect(-22, -34, 44, 68, 10);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#212529";
+        roundRect(-15, -18, 30, 32, 6);
+        ctx.fill();
+      } else {
+        // Hazard fire zone center pad
+        ctx.fillStyle = "#212529";
+        ctx.beginPath();
+        ctx.arc(0, 0, 18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Animated multi-layer flame sprite
+      const flicker = Math.sin(f.phase * 1.4) * 5;
+      const sway = Math.cos(f.phase) * 4;
+
+      // Outer red-orange flame
+      ctx.fillStyle = "#ff3b30";
+      ctx.beginPath();
+      ctx.moveTo(-18, 8);
+      ctx.quadraticCurveTo(-20, -14, sway, -28 - flicker);
+      ctx.quadraticCurveTo(20, -14, 18, 8);
+      ctx.arc(0, 8, 18, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+
+      // Inner bright yellow flame
+      ctx.fillStyle = "#ffd43b";
+      ctx.beginPath();
+      ctx.moveTo(-10, 9);
+      ctx.quadraticCurveTo(-11, -8, -sway * 0.5, -16 - flicker * 0.6);
+      ctx.quadraticCurveTo(11, -8, 10, 9);
+      ctx.arc(0, 9, 10, 0, Math.PI);
+      ctx.closePath();
+      ctx.fill();
+
+      // Floating overhead visual indicator badge
+      const badgeY = -48 + Math.sin(f.phase * 0.8) * 3;
+      ctx.fillStyle = "#ff3b30";
+      ctx.strokeStyle = "#1e2433";
+      ctx.lineWidth = 2.5;
+      roundRect(-28, badgeY - 12, 56, 20, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "900 10px 'Trebuchet MS', sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("FIRE!", 0, badgeY - 2);
+
+      // Small downward pointer triangle
+      ctx.fillStyle = "#ff3b30";
+      ctx.beginPath();
+      ctx.moveTo(-6, badgeY + 8);
+      ctx.lineTo(6, badgeY + 8);
+      ctx.lineTo(0, badgeY + 15);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+  }
+
   function drawPickups() {
     for (const p of pickups) {
       const bobY = Math.sin(p.bob) * 4;
@@ -1234,6 +1387,7 @@
     }
 
     drawEnvironment();
+    drawFireTargets();
     drawPickups();
     drawTraffic();
     drawParticles();
