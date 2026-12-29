@@ -78,12 +78,28 @@
   let roadScroll = 0;
   let speed = 260; // px/s
   let targetBaseSpeed = 260;
+  // Vehicle physics constants
+  const PHYSICS = {
+    minSpeed: 130,
+    maxSpeed: 620,
+    maxBoostSpeed: 740,
+    accelRate: 260,      // forward acceleration when holding Up/W
+    brakeRate: 380,      // deceleration when holding Down/S
+    friction: 140,       // natural rolling drag toward cruise speed
+    steerAccel: 1850,    // lateral steering responsiveness
+    steerFriction: 11.5, // lateral grip / damping
+    maxSteerSpeed: 340,
+    boostSteerSpeed: 410,
+  };
+
   let boostEnergy = 100;
   let isBoosting = false;
   let boostSirenCooldown = 0;
   let invulnTimer = 0;
   let shakeTimer = 0;
   let shakeMagnitude = 0;
+  let hitFlashTimer = 0;
+  let curbCooldown = 0;
   let time = 0;
   let lastFrame = performance.now();
 
@@ -420,13 +436,25 @@
     }
     if (boostSirenCooldown > 0) boostSirenCooldown -= dt;
 
-    // Speed control (accelerate / brake)
-    let desiredSpeed = targetBaseSpeed;
-    if (keys.up) desiredSpeed += 120;
-    if (keys.down) desiredSpeed -= 130;
-    if (isBoosting) desiredSpeed += 190;
-    desiredSpeed = Math.max(130, Math.min(720, desiredSpeed));
-    speed += (desiredSpeed - speed) * Math.min(1, dt * 6);
+    // Vehicle physics: acceleration, braking, rolling friction & speed limits
+    const cruiseSpeed = Math.min(PHYSICS.maxSpeed - 80, 260 + distance * 0.14);
+    const currentMaxSpeed = isBoosting ? PHYSICS.maxBoostSpeed : PHYSICS.maxSpeed;
+
+    if (isBoosting) {
+      speed += PHYSICS.accelRate * 1.65 * dt;
+    } else if (keys.up) {
+      speed += PHYSICS.accelRate * dt;
+    } else if (keys.down) {
+      speed -= PHYSICS.brakeRate * dt;
+    } else {
+      // Natural rolling friction pulls speed smoothly toward cruiseSpeed
+      if (speed > cruiseSpeed) {
+        speed = Math.max(cruiseSpeed, speed - PHYSICS.friction * dt);
+      } else if (speed < cruiseSpeed) {
+        speed = Math.min(cruiseSpeed, speed + PHYSICS.friction * 0.7 * dt);
+      }
+    }
+    speed = Math.max(PHYSICS.minSpeed, Math.min(currentMaxSpeed, speed));
 
     // Subtle vertical response for gas/brake, clamped to playable road screen bounds
     const targetY = H - 120 + (keys.down ? 28 : 0) - (keys.up || isBoosting ? 34 : 0);
@@ -435,20 +463,44 @@
     const maxY = H - player.h / 2 - 18;
     player.y = Math.max(minY, Math.min(maxY, player.y));
 
-    // Steering (left / right) with strict road-edge boundaries
+    // Steering physics: lateral acceleration, grip friction & road-boundary collision
     const steerInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
-    const steerMax = isBoosting ? 390 : 320;
-    player.vx += (steerInput * steerMax - player.vx) * Math.min(1, dt * 11);
+    const maxLat = isBoosting ? PHYSICS.boostSteerSpeed : PHYSICS.maxSteerSpeed;
+    if (steerInput !== 0) {
+      player.vx += steerInput * PHYSICS.steerAccel * dt;
+      player.vx = Math.max(-maxLat, Math.min(maxLat, player.vx));
+    } else {
+      // Lateral friction brings steering velocity smoothly to zero
+      player.vx *= Math.max(0, 1 - PHYSICS.steerFriction * dt);
+      if (Math.abs(player.vx) < 2) player.vx = 0;
+    }
     player.x += player.vx * dt;
+
+    if (curbCooldown > 0) curbCooldown -= dt;
+    if (hitFlashTimer > 0) hitFlashTimer -= dt;
 
     const minX = ROAD_X + player.w / 2 + 10;
     const maxX = ROAD_X + ROAD_W - player.w / 2 - 10;
     if (player.x < minX) {
       player.x = minX;
-      player.vx = 0;
+      if (player.vx < -40 && curbCooldown <= 0) {
+        addParticles(ROAD_X + 6, player.y, 6, ["#ffd43b", "#ffffff", "#ff6b6b"], 90);
+        addPopup(ROAD_X + 42, player.y - 40, "CURB!", "#ffd43b");
+        shakeTimer = Math.max(shakeTimer, 0.1);
+        shakeMagnitude = Math.max(shakeMagnitude, 4);
+        curbCooldown = 0.25;
+      }
+      player.vx = Math.abs(player.vx) * 0.35; // gentle curb bounce-back
     } else if (player.x > maxX) {
       player.x = maxX;
-      player.vx = 0;
+      if (player.vx > 40 && curbCooldown <= 0) {
+        addParticles(ROAD_X + ROAD_W - 6, player.y, 6, ["#ffd43b", "#ffffff", "#ff6b6b"], 90);
+        addPopup(ROAD_X + ROAD_W - 42, player.y - 40, "CURB!", "#ffd43b");
+        shakeTimer = Math.max(shakeTimer, 0.1);
+        shakeMagnitude = Math.max(shakeMagnitude, 4);
+        curbCooldown = 0.25;
+      }
+      player.vx = -Math.abs(player.vx) * 0.35; // gentle curb bounce-back
     }
     player.tilt += (steerInput * 0.12 - player.tilt) * Math.min(1, dt * 10);
 
@@ -504,12 +556,13 @@
         traffic.splice(i, 1);
         lives -= 1;
         invulnTimer = 1.35;
+        hitFlashTimer = 0.22;
         shakeTimer = 0.3;
         shakeMagnitude = 10;
-        speed = Math.max(150, speed * 0.55);
+        speed = Math.max(PHYSICS.minSpeed, speed * 0.55);
         sfx.playCrash();
         addParticles(player.x, player.y - 10, 18, ["#ff3b30", "#ffd43b", "#ffffff", "#495057"], 180);
-        addPopup(player.x, player.y - 54, "OUCH!", "#ff3b30");
+        addPopup(player.x, player.y - 54, "CRASH!", "#ff3b30");
 
         if (lives <= 0) {
           updateHUD();
@@ -1187,6 +1240,12 @@
     drawFireTruck();
     drawClouds();
     drawPopups();
+
+    // Brief red flash feedback on obstacle collision
+    if (hitFlashTimer > 0) {
+      ctx.fillStyle = `rgba(255, 59, 48, ${Math.min(0.32, hitFlashTimer * 1.4)})`;
+      ctx.fillRect(0, 0, W, H);
+    }
 
     ctx.restore();
   }
