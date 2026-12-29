@@ -31,6 +31,7 @@
   const hudSpeed = document.getElementById("hudSpeed");
   const hudDistance = document.getElementById("hudDistance");
   const hudBoostFill = document.getElementById("hudBoostFill");
+  const hudWaterPct = document.getElementById("hudWaterPct");
   const hudLives = document.getElementById("hudLives");
   const btnMute = document.getElementById("btnMute");
   const btnPause = document.getElementById("btnPause");
@@ -224,6 +225,7 @@
     hudSpeed.textContent = String(Math.round(speed * 0.24));
     hudDistance.textContent = String(Math.floor(distance));
     hudBoostFill.style.width = `${Math.max(0, Math.min(100, boostEnergy))}%`;
+    if (hudWaterPct) hudWaterPct.textContent = String(Math.round(Math.max(0, Math.min(100, boostEnergy))));
     renderHearts();
   }
 
@@ -465,17 +467,20 @@
     // Difficulty ramp
     targetBaseSpeed = Math.min(540, 260 + distance * 0.14);
 
-    // Boost logic
-    if (keys.boost && boostEnergy > 4) {
+    // Water tank system: limited capacity consumed on each deployment
+    if (keys.boost && boostEnergy > 0.5) {
       if (!isBoosting && boostSirenCooldown <= 0) {
         sfx.playBoost();
         boostSirenCooldown = 0.65;
       }
       isBoosting = true;
-      boostEnergy = Math.max(0, boostEnergy - 38 * dt);
+      boostEnergy = Math.max(0, boostEnergy - 24 * dt);
     } else {
       isBoosting = false;
-      boostEnergy = Math.min(100, boostEnergy + 9 * dt);
+      if (keys.boost && boostEnergy <= 0.5 && boostSirenCooldown <= 0) {
+        addPopup(player.x, player.y - 54, "EMPTY! 💧", "#ff3b30");
+        boostSirenCooldown = 0.8;
+      }
     }
     if (boostSirenCooldown > 0) boostSirenCooldown -= dt;
 
@@ -594,7 +599,7 @@
 
     // Update fire targets & Space-key water deployment
     activeWaterTarget = findWaterTarget();
-    isSprayingWater = keys.boost && boostEnergy > 2;
+    isSprayingWater = keys.boost && boostEnergy > 0.5;
 
     for (let i = fireTargets.length - 1; i >= 0; i--) {
       const f = fireTargets[i];
