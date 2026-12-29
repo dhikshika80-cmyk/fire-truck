@@ -420,15 +420,22 @@
     }
     if (boostSirenCooldown > 0) boostSirenCooldown -= dt;
 
-    // Speed control
+    // Speed control (accelerate / brake)
     let desiredSpeed = targetBaseSpeed;
-    if (keys.up) desiredSpeed += 110;
-    if (keys.down) desiredSpeed -= 120;
+    if (keys.up) desiredSpeed += 120;
+    if (keys.down) desiredSpeed -= 130;
     if (isBoosting) desiredSpeed += 190;
-    desiredSpeed = Math.max(140, Math.min(720, desiredSpeed));
+    desiredSpeed = Math.max(130, Math.min(720, desiredSpeed));
     speed += (desiredSpeed - speed) * Math.min(1, dt * 6);
 
-    // Steering
+    // Subtle vertical response for gas/brake, clamped to playable road screen bounds
+    const targetY = H - 120 + (keys.down ? 28 : 0) - (keys.up || isBoosting ? 34 : 0);
+    player.y += (targetY - player.y) * Math.min(1, dt * 6);
+    const minY = player.h / 2 + 24;
+    const maxY = H - player.h / 2 - 18;
+    player.y = Math.max(minY, Math.min(maxY, player.y));
+
+    // Steering (left / right) with strict road-edge boundaries
     const steerInput = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
     const steerMax = isBoosting ? 390 : 320;
     player.vx += (steerInput * steerMax - player.vx) * Math.min(1, dt * 11);
@@ -1195,10 +1202,22 @@
   // ===== Event Listeners =====
   function setKey(e, isDown) {
     const code = e.code;
-    if (code === "ArrowLeft" || code === "KeyA") keys.left = isDown;
-    if (code === "ArrowRight" || code === "KeyD") keys.right = isDown;
-    if (code === "ArrowUp" || code === "KeyW") keys.up = isDown;
-    if (code === "ArrowDown" || code === "KeyS") keys.down = isDown;
+    if (code === "ArrowLeft" || code === "KeyA") {
+      keys.left = isDown;
+      if (state === "playing") e.preventDefault();
+    }
+    if (code === "ArrowRight" || code === "KeyD") {
+      keys.right = isDown;
+      if (state === "playing") e.preventDefault();
+    }
+    if (code === "ArrowUp" || code === "KeyW") {
+      keys.up = isDown;
+      if (state === "playing") e.preventDefault();
+    }
+    if (code === "ArrowDown" || code === "KeyS") {
+      keys.down = isDown;
+      if (state === "playing") e.preventDefault();
+    }
     if (code === "Space") {
       keys.boost = isDown;
       if (state === "playing") e.preventDefault();
