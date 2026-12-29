@@ -41,9 +41,11 @@
   }
 
   // HUD elements
+  const hudLevel = document.getElementById("hudLevel");
   const hudScore = document.getElementById("hudScore");
+  const hudTimer = document.getElementById("hudTimer");
+  const hudFires = document.getElementById("hudFires");
   const hudSpeed = document.getElementById("hudSpeed");
-  const hudDistance = document.getElementById("hudDistance");
   const hudBoostFill = document.getElementById("hudBoostFill");
   const hudWaterPct = document.getElementById("hudWaterPct");
   const hudLives = document.getElementById("hudLives");
@@ -267,9 +269,14 @@
   }
 
   function updateHUD() {
+    if (hudLevel) hudLevel.textContent = String(currentLevel);
     hudScore.textContent = String(Math.floor(score));
+    if (hudTimer) {
+      hudTimer.textContent = `${Math.ceil(missionTimeLeft)}s`;
+      hudTimer.style.color = missionTimeLeft <= 10 ? "#c92a2a" : "#1e2433";
+    }
+    if (hudFires) hudFires.textContent = `${firesExtinguished}/${firesGoal}`;
     hudSpeed.textContent = String(Math.round(speed * 0.24));
-    hudDistance.textContent = String(Math.floor(distance));
     hudBoostFill.style.width = `${Math.max(0, Math.min(100, boostEnergy))}%`;
     if (hudWaterPct) hudWaterPct.textContent = String(Math.round(Math.max(0, Math.min(100, boostEnergy))));
     renderHearts();
