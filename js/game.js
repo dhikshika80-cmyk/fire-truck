@@ -7,11 +7,17 @@
   const canvas = document.getElementById("gameCanvas");
   const ctx = canvas.getContext("2d");
 
-  // Logical coordinate system (scales smoothly with CSS)
+  // Logical coordinate system (scales smoothly with CSS + HiDPI)
   const W = 900;
   const H = 600;
-  canvas.width = W;
-  canvas.height = H;
+  function configureCanvasResolution() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = W * dpr;
+    canvas.height = H * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  configureCanvasResolution();
+  window.addEventListener("resize", configureCanvasResolution);
 
   // Road geometry
   const ROAD_X = 210;
@@ -568,29 +574,36 @@
     }
   }
 
-  // ===== Drawing =====
+  // ===== Enhanced City Rendering System =====
+  const INTERSECTION_PERIOD = 640;
+  const INTERSECTION_H = 110;
+  let worldOffset = 0;
+
   function drawEnvironment() {
-    // Lush cartoon grass sides
+    worldOffset = (worldOffset + 0) % INTERSECTION_PERIOD; // updated in update()
+
+    // Lush cartoon grass & city blocks
     ctx.fillStyle = "#6fd649";
     ctx.fillRect(0, 0, W, H);
 
-    // Subtle striped grass bands scrolling
+    // Subtle mowed grass stripes
     ctx.fillStyle = "#63ca3e";
     for (let y = -120; y < H + 120; y += 120) {
-      ctx.fillRect(0, y + roadScroll, ROAD_X - SIDEWALK_W, 60);
-      ctx.fillRect(ROAD_X + ROAD_W + SIDEWALK_W, y + roadScroll, W - (ROAD_X + ROAD_W + SIDEWALK_W), 60);
+      const sy = y + roadScroll;
+      ctx.fillRect(0, sy, ROAD_X - SIDEWALK_W, 60);
+      ctx.fillRect(ROAD_X + ROAD_W + SIDEWALK_W, sy, W - (ROAD_X + ROAD_W + SIDEWALK_W), 60);
     }
 
-    // Sidewalks
+    // Sidewalks along main vertical road
     ctx.fillStyle = "#e9ecef";
     ctx.fillRect(ROAD_X - SIDEWALK_W, 0, SIDEWALK_W, H);
     ctx.fillRect(ROAD_X + ROAD_W, 0, SIDEWALK_W, H);
 
-    // Sidewalk seam lines
+    // Sidewalk concrete tile seams
     ctx.strokeStyle = "#ced4da";
     ctx.lineWidth = 2;
-    for (let y = -120; y < H + 120; y += 60) {
-      const sy = y + roadScroll;
+    for (let y = -120; y < H + 120; y += 40) {
+      const sy = y + (roadScroll % 40);
       ctx.beginPath();
       ctx.moveTo(ROAD_X - SIDEWALK_W, sy);
       ctx.lineTo(ROAD_X, sy);
@@ -598,6 +611,16 @@
       ctx.lineTo(ROAD_X + ROAD_W + SIDEWALK_W, sy);
       ctx.stroke();
     }
+
+    // Outer sidewalk ink border
+    ctx.strokeStyle = "#adb5bd";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(ROAD_X - SIDEWALK_W, 0);
+    ctx.lineTo(ROAD_X - SIDEWALK_W, H);
+    ctx.moveTo(ROAD_X + ROAD_W + SIDEWALK_W, 0);
+    ctx.lineTo(ROAD_X + ROAD_W + SIDEWALK_W, H);
+    ctx.stroke();
 
     // Red/white cartoon curbs
     const curbW = 10;
@@ -608,9 +631,15 @@
       ctx.fillRect(ROAD_X + ROAD_W, sy, curbW, 60);
     }
 
-    // Asphalt road
+    // Main asphalt road
     ctx.fillStyle = "#414b5f";
     ctx.fillRect(ROAD_X, 0, ROAD_W, H);
+
+    // Subtle asphalt grain / tire track shading per lane
+    ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
+    for (let lane = 0; lane < LANE_COUNT; lane++) {
+      ctx.fillRect(ROAD_X + lane * LANE_W + 16, 0, LANE_W - 32, H);
+    }
 
     // Crisp outer road outlines
     ctx.strokeStyle = "#1e2433";
@@ -622,11 +651,10 @@
     ctx.lineTo(ROAD_X + ROAD_W, H);
     ctx.stroke();
 
-    // Dashed lane dividers
+    // Dashed lane dividers & double yellow center line
     for (let lane = 1; lane < LANE_COUNT; lane++) {
       const lx = ROAD_X + lane * LANE_W;
       if (lane === 2) {
-        // Double yellow center line
         ctx.strokeStyle = "#ffd43b";
         ctx.lineWidth = 5;
         ctx.setLineDash([]);
@@ -649,12 +677,116 @@
     }
     ctx.setLineDash([]);
 
-    // Draw cartoon city buildings, trees, and fire hydrants
+    // Manhole covers & painted lane arrows
+    drawRoadDetails();
+
+    // Draw cross-street intersections with zebra crosswalks & traffic lights
+    drawIntersections();
+
+    // Draw cartoon city buildings, trees, lamps, and fire hydrants
     for (const p of props) {
       if (p.kind === "building") drawBuilding(p);
       else if (p.kind === "tree") drawTree(p);
       else drawHydrant(p);
     }
+  }
+
+  function drawRoadDetails() {
+    // Painted forward arrows in each lane
+    ctx.fillStyle = "rgba(255, 255, 255, 0.25)";
+    for (let y = -160; y < H + 160; y += 240) {
+      const ay = y + ((roadScroll * 2) % 240);
+      for (let lane = 0; lane < LANE_COUNT; lane++) {
+        const cx = laneCenter(lane);
+        ctx.beginPath();
+        ctx.moveTo(cx, ay - 16);
+        ctx.lineTo(cx + 12, ay + 2);
+        ctx.lineTo(cx + 5, ay + 2);
+        ctx.lineTo(cx + 5, ay + 16);
+        ctx.lineTo(cx - 5, ay + 16);
+        ctx.lineTo(cx - 5, ay + 2);
+        ctx.lineTo(cx - 12, ay + 2);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+
+    // Subtle manhole cover scrolling in lane 1
+    const mhY = ((distance * 28) % 520) - 40;
+    const mhX = ROAD_X + LANE_W * 0.5 + 22;
+    ctx.fillStyle = "#343a40";
+    ctx.strokeStyle = "#212529";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(mhX, mhY, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  function drawIntersections() {
+    const base = (distance * 28) % INTERSECTION_PERIOD;
+    for (let iy = base - INTERSECTION_PERIOD; iy < H + INTERSECTION_H; iy += INTERSECTION_PERIOD) {
+      if (iy + INTERSECTION_H < -40 || iy > H + 40) continue;
+
+      // Side-street sidewalks (top & bottom of cross road)
+      ctx.fillStyle = "#e9ecef";
+      ctx.fillRect(0, iy - 16, ROAD_X - SIDEWALK_W, 16);
+      ctx.fillRect(0, iy + INTERSECTION_H, ROAD_X - SIDEWALK_W, 16);
+      ctx.fillRect(ROAD_X + ROAD_W + SIDEWALK_W, iy - 16, W - (ROAD_X + ROAD_W + SIDEWALK_W), 16);
+      ctx.fillRect(ROAD_X + ROAD_W + SIDEWALK_W, iy + INTERSECTION_H, W - (ROAD_X + ROAD_W + SIDEWALK_W), 16);
+
+      // Cross-street asphalt
+      ctx.fillStyle = "#414b5f";
+      ctx.fillRect(0, iy, W, INTERSECTION_H);
+
+      // Cross-street dashed center line
+      ctx.strokeStyle = "#ffd43b";
+      ctx.lineWidth = 4;
+      ctx.setLineDash([22, 18]);
+      ctx.beginPath();
+      ctx.moveTo(0, iy + INTERSECTION_H / 2);
+      ctx.lineTo(ROAD_X - 18, iy + INTERSECTION_H / 2);
+      ctx.moveTo(ROAD_X + ROAD_W + 18, iy + INTERSECTION_H / 2);
+      ctx.lineTo(W, iy + INTERSECTION_H / 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Zebra crosswalks (north & south of intersection)
+      ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+      for (let x = ROAD_X + 16; x < ROAD_X + ROAD_W - 18; x += 32) {
+        ctx.fillRect(x, iy + 6, 18, 20);
+        ctx.fillRect(x, iy + INTERSECTION_H - 26, 18, 20);
+      }
+
+      // Stop lines
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(ROAD_X + 10, iy + INTERSECTION_H + 6, ROAD_W - 20, 6);
+
+      // Cartoon traffic lights at corners
+      drawTrafficLight(ROAD_X - 24, iy - 18);
+      drawTrafficLight(ROAD_X + ROAD_W + 24, iy + INTERSECTION_H + 18);
+    }
+  }
+
+  function drawTrafficLight(x, y) {
+    // Post base
+    ctx.fillStyle = "#343a40";
+    ctx.strokeStyle = "#1e2433";
+    ctx.lineWidth = 2.5;
+    roundRect(x - 8, y - 14, 16, 28, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    const greenOn = Math.floor(time * 0.6) % 2 === 0;
+    ctx.fillStyle = greenOn ? "#ff6b6b" : "#ff3b30";
+    ctx.beginPath();
+    ctx.arc(x, y - 7, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = greenOn ? "#51cf66" : "#2f9e44";
+    ctx.beginPath();
+    ctx.arc(x, y + 7, 3.5, 0, Math.PI * 2);
+    ctx.fill();
   }
 
   function drawBuilding(b) {
